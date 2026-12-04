@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111111">
+<meta name="description" content="CGL+ Lloyd — an offline-first personal AI assistant for Raspberry Pi and Linux.">
+<title>CGL+ Lloyd — Your assistant. Your device. Offline.</title>
+<style>
+:root{color-scheme:dark;--bg:#101010;--panel:#191919;--line:#303030;--yellow:#f2c94c;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f5f5;font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:980px;margin:auto;padding:48px 24px 80px}.nav{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:14px}
+.logo{font-weight:800;color:var(--yellow);letter-spacing:.08em}.hero{padding:100px 0 72px;max-width:760px}
+.tag{color:var(--yellow);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:clamp(42px,8vw,76px);line-height:1.02;letter-spacing:-.05em;margin:18px 0}
+p{color:#c8c8c8}.hero p{font-size:19px;max-width:640px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}.btn{display:inline-block;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700}
+.primary{background:var(--yellow);color:#171717}.secondary{border:1px solid #555;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}.card h3{margin:0 0 8px}.card p{margin:0;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080808;border:1px solid var(--line);padding:18px;border-radius:12px;color:var(--yellow)}
+footer{border-top:1px solid var(--line);margin-top:70px;padding-top:22px;color:var(--muted);font-size:13px}
+a{color:var(--yellow)}
+</style>
+</head>
+<body><main>
+<nav class="nav"><span class="logo">CGL+ LLOYD</span><span>Open source · Offline-first</span></nav>
+<section class="hero">
+<div class="tag">A personal assistant that runs locally</div>
+<h1>Your assistant.<br>Your device.<br><span style="color:var(--yellow)">Your control.</span></h1>
+<p>CGL+ Lloyd is an offline-first assistant designed for Raspberry Pi and Linux. Local inference, local data, and no mandatory cloud account.</p>
+<div class="actions">
+<a class="btn primary" href="#install">Install Lloyd</a>
+<a class="btn secondary" href="https://github.com/cgl-create/CL-Tech-Lloyd">View source on GitHub</a>
+</div>
+</section>
+<section id="install">
+<div class="tag">Quick installation</div><h2>Install from your terminal</h2>
+<p>For Raspberry Pi OS / Debian-based systems. Installation downloads dependencies and the model; chatting afterwards works offline.</p>
+<pre>curl -fsSL https://lloyd.crazygamelabs.co.uk/install.sh -o /tmp/lloyd-install.sh
+sudo bash /tmp/lloyd-install.sh</pre>
+<p>Then run <code>lloyd setup</code> and <code>lloyd</code>.</p>
+</section>
+<section><div class="tag">Designed for low-resource devices</div><h2>Built around local-first principles</h2>
+<div class="grid">
+<article class="card"><h3>Offline AI</h3><p>Runs a local GGUF language model through llama.cpp. No API key or cloud inference.</p></article>
+<article class="card"><h3>SSH-friendly</h3><p>Configure and use Lloyd directly from a terminal over SSH.</p></article>
+<article class="card"><h3>Open source</h3><p>Installer, runtime integration and documentation are available in the public repository.</p></article>
+</div></section>
+<footer>© CGL+ · Lloyd is an independent open-source project. Model weights have their own upstream licence and attribution.</footer>
+</main></body></html>

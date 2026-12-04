@@ -1,0 +1,12 @@
+[Unit]
+Description=CGL+ Lloyd offline assistant
+After=local-fs.target
+ConditionPathExists=/usr/local/bin/llama-cli
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/lloyd status
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+APP_DIR="/opt/lloyd"
+MODEL="/var/lib/lloyd/models/lloyd-model.gguf"
+CONFIG="/etc/lloyd/lloyd.conf"
+LLAMA="/usr/local/bin/llama-cli"
+
+read_config() {
+  local key="$1"
+  awk -F= -v k="$key" '$1==k {sub(/^[^=]*=/,""); print; exit}' "$CONFIG" 2>/dev/null || true
+}
+NAME="$(read_config name)"; NAME="${NAME:-Lloyd}"
+THREADS="$(read_config threads)"; THREADS="${THREADS:-3}"
+CONTEXT="$(read_config context)"; CONTEXT="${CONTEXT:-1024}"
+TOKENS="$(read_config max_tokens)"; TOKENS="${TOKENS:-160}"
+
+case "${1:-chat}" in
+  setup)
+    echo
+    echo "CGL+ Lloyd Setup"
+    echo "================"
+    read -rp "Assistant name [$NAME]: " value
+    [[ -n "$value" ]] && NAME="$value"
+    read -rp "CPU threads [$THREADS]: " value
+    [[ -n "$value" ]] && THREADS="$value"
+    read -rp "Context size [$CONTEXT]: " value
+    [[ -n "$value" ]] && CONTEXT="$value"
+    install -d -m 0755 /etc/lloyd
+    cat > "$CONFIG" <<EOF
+name=$NAME
+threads=$THREADS
+context=$CONTEXT
+max_tokens=$TOKENS
+EOF
+    chmod 0644 "$CONFIG"
+    echo "Saved. Start Lloyd with: lloyd"
+    ;;
+  status)
+    echo "CGL+ Lloyd"
+    echo "Assistant: $NAME"
+    echo "Model: $([[ -s "$MODEL" ]] && echo installed || echo missing)"
+    echo "Runtime: $([[ -x "$LLAMA" ]] && echo ready || echo missing)"
+    echo "Memory: $(awk '/MemAvailable/ {print $2 " kB available"}' /proc/meminfo)"
+    ;;
+  chat)
+    if [[ ! -x "$LLAMA" || ! -s "$MODEL" ]]; then
+      echo "Lloyd runtime/model is not installed. Run the installer again."
+      exit 1
+    fi
+    echo "$NAME | CGL+ Lloyd | OFFLINE"
+    echo "Type /exit to leave. Keep prompts concise on Raspberry Pi 3B+."
+    while true; do
+      printf "\nYou > "
+      IFS= read -r prompt || break
+      [[ "$prompt" == "/exit" ]] && break
+      [[ -z "$prompt" ]] && continue
+      "$LLAMA" -m "$MODEL" -p "<|im_start|>system\nYou are $NAME, a concise offline voice assistant. Be helpful, admit uncertainty, and do not claim to use the internet.\n<|im_end|>\n<|im_start|>user\n$prompt\n<|im_end|>\n<|im_start|>assistant\n" \
+        -n "$TOKENS" -c "$CONTEXT" -t "$THREADS" --temp 0.7 --no-display-prompt
+    done
+    ;;
+  *)
+    echo "Usage: lloyd [chat|setup|status]"
+    exit 2
+    ;;
+esac
