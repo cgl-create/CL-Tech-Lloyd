@@ -2,8 +2,12 @@
 set -Eeuo pipefail
 APP_DIR="/opt/lloyd"
 MODEL="/var/lib/lloyd/models/lloyd-model.gguf"
-CONFIG="/etc/lloyd/lloyd.conf"
+SYSTEM_CONFIG="/etc/lloyd/lloyd.conf"
+USER_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/lloyd/lloyd.conf"
 LLAMA="/usr/local/bin/llama-cli"
+
+CONFIG="$SYSTEM_CONFIG"
+[[ -f "$USER_CONFIG" ]] && CONFIG="$USER_CONFIG"
 
 read_config() {
   local key="$1"
@@ -25,15 +29,16 @@ case "${1:-chat}" in
     [[ -n "$value" ]] && THREADS="$value"
     read -rp "Context size [$CONTEXT]: " value
     [[ -n "$value" ]] && CONTEXT="$value"
-    install -d -m 0755 /etc/lloyd
-    cat > "$CONFIG" <<EOF
+    install -d -m 0755 "$(dirname "$USER_CONFIG")"
+    cat > "$USER_CONFIG" <<EOF
 name=$NAME
 threads=$THREADS
 context=$CONTEXT
 max_tokens=$TOKENS
 EOF
-    chmod 0644 "$CONFIG"
-    echo "Saved. Start Lloyd with: lloyd"
+    chmod 0644 "$USER_CONFIG"
+    echo "Saved to $USER_CONFIG"
+    echo "Start Lloyd with: lloyd"
     ;;
   status)
     echo "CGL+ Lloyd"
@@ -54,7 +59,7 @@ EOF
       IFS= read -r prompt || break
       [[ "$prompt" == "/exit" ]] && break
       [[ -z "$prompt" ]] && continue
-      "$LLAMA" -m "$MODEL" -p "<|im_start|>system\nYou are $NAME, a concise offline voice assistant. Be helpful, admit uncertainty, and do not claim to use the internet.\n<|im_end|>\n<|im_start|>user\n$prompt\n<|im_end|>\n<|im_start|>assistant\n" \
+      "$LLAMA" -m "$MODEL" -p "<|im_start|>system\nYou are $NAME, a concise offline assistant. Be helpful, admit uncertainty, and do not claim to use the internet.\n<|im_end|>\n<|im_start|>user\n$prompt\n<|im_end|>\n<|im_start|>assistant\n" \
         -n "$TOKENS" -c "$CONTEXT" -t "$THREADS" --temp 0.7 --no-display-prompt
     done
     ;;
