@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 REPO="cgl-create/CL-Tech-Lloyd"
 RELEASE_TAG="lloyd-model-v0.1"
+MODEL_SHA256="57b0fb0c959cd67dc9d69fcf7aedc722685bede2d544aac4cf606e1d35f32749"
 APP_DIR="/opt/lloyd"
 MODEL_DIR="/var/lib/lloyd/models"
 MODEL_PATH="$MODEL_DIR/lloyd-model.gguf"
@@ -71,6 +72,10 @@ if [[ ! -s "$MODEL_PATH" ]]; then
     curl --fail --location --retry 2 "$MODEL_HF_URL" -o "$TMP/lloyd-model.gguf"
   fi
   test -s "$TMP/lloyd-model.gguf"
+  echo "$MODEL_SHA256  $TMP/lloyd-model.gguf" | sha256sum --check --status || {
+    echo "Model SHA-256 verification failed. Refusing to install an unverified model."
+    exit 1
+  }
   install -o lloyd -g lloyd -m 0644 "$TMP/lloyd-model.gguf" "$MODEL_PATH"
 fi
 
