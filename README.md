@@ -7,7 +7,7 @@ CGL+ Lloyd is an offline-first personal assistant targeting Raspberry Pi 3B+ and
 Download and inspect the installer before running it with administrator privileges:
 
 ```sh
-curl -fsSL https://lloyd.crazygamelabs.co.uk/install.sh -o /tmp/lloyd-install.sh
+curl -fsSL https://raw.githubusercontent.com/cgl-create/CL-Tech-Lloyd/main/install.sh -o /tmp/lloyd-install.sh
 less /tmp/lloyd-install.sh
 sudo bash /tmp/lloyd-install.sh
 ```
