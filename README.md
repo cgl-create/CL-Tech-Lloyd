@@ -20,7 +20,7 @@ lloyd
 lloyd status
 ```
 
-The installer downloads build dependencies, builds llama.cpp locally for the target architecture, and installs the pinned default GGUF model from the `lloyd-model-v0.1` GitHub Release. Internet is required during installation; local inference afterwards does not require a cloud API or internet connection.
+The installer downloads build dependencies, builds llama.cpp locally for the target architecture, and installs the pinned default GGUF model from the `lloyd-model-v0.1` GitHub Release. It verifies the model's SHA-256 digest before installation. Internet is required during installation; local inference afterwards does not require a cloud API or internet connection.
 
 ## Target hardware
 
@@ -28,11 +28,11 @@ The installer downloads build dependencies, builds llama.cpp locally for the tar
 - Raspberry Pi OS / Debian-based ARM Linux.
 - Other Debian/Ubuntu architectures may work, but are not the primary target.
 
-The Pi 3B+ is memory-constrained. The default model is SmolLM2 360M Instruct, Q4_K_M GGUF (approximately 255 MB as distributed in the project release). Expect modest generation speed and keep context and output lengths small. This is an experimental baseline, not a claim of high-speed inference. A 64-bit Raspberry Pi OS installation is recommended for the Pi 3B+.
+The Pi 3B+ is memory-constrained. The default model is SmolLM2 360M Instruct, Q4_K_M GGUF (224,894,880 bytes, approximately 214.4 MiB). Expect modest generation speed and keep context and output lengths small. This is an experimental baseline, not a claim of high-speed inference. A 64-bit Raspberry Pi OS installation is recommended for the Pi 3B+.
 
 ## Model
 
-Default model: `SmolLM2-360M-Instruct-Q4_K_M.gguf`, distributed in the project release as `lloyd-model.gguf`. The installer pins the `lloyd-model-v0.1` release asset and falls back to the upstream GGUF distribution if that asset cannot be fetched. Model weights are separately licensed; see the upstream model card and licence.
+Default model: `SmolLM2-360M-Instruct-Q4_K_M.gguf`, distributed in the project release as `lloyd-model.gguf`. The installer pins the `lloyd-model-v0.1` release asset and falls back to the upstream GGUF distribution if that asset cannot be fetched. Both paths must match the published SHA-256 digest. Model weights are separately licensed; see the upstream model card and licence.
 
 ## SSH terminal interface
 
