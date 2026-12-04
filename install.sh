@@ -12,7 +12,7 @@ MODEL_RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG/lloyd
 MODEL_HF_URL="https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Run with: curl -fsSL https://lloyd.crazygamelabs.co.uk/install.sh -o /tmp/lloyd-install.sh && sudo bash /tmp/lloyd-install.sh"
+  echo "Run with: curl -fsSL https://raw.githubusercontent.com/cgl-create/CL-Tech-Lloyd/main/install.sh -o /tmp/lloyd-install.sh && sudo bash /tmp/lloyd-install.sh"
   exit 1
 fi
 
