@@ -2,11 +2,12 @@
 set -Eeuo pipefail
 
 REPO="cgl-create/CL-Tech-Lloyd"
+RELEASE_TAG="lloyd-model-v0.1"
 APP_DIR="/opt/lloyd"
 MODEL_DIR="/var/lib/lloyd/models"
 MODEL_PATH="$MODEL_DIR/lloyd-model.gguf"
 LLAMA_DIR="/opt/lloyd/llama.cpp"
-MODEL_RELEASE_URL="https://github.com/$REPO/releases/latest/download/lloyd-model.gguf"
+MODEL_RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG/lloyd-model.gguf"
 MODEL_HF_URL="https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf"
 
 if [[ $EUID -ne 0 ]]; then
@@ -50,23 +51,23 @@ cmake -S "$LLAMA_DIR" -B "$LLAMA_DIR/build" \
 cmake --build "$LLAMA_DIR/build" --config Release --parallel 1
 install -m 0755 "$LLAMA_DIR/build/bin/llama-cli" /usr/local/bin/llama-cli
 
-echo "[4/6] Installing Lloyd command..."
+echo "[4/6] Installing Lloyd command and service account..."
 install -m 0755 "$APP_DIR/bin/lloyd" /usr/local/bin/lloyd
 install -d -o root -g root /etc/lloyd
 if [[ ! -f /etc/lloyd/lloyd.conf ]]; then
   install -m 0644 "$APP_DIR/config/lloyd.conf" /etc/lloyd/lloyd.conf
 fi
-install -d -o lloyd -g lloyd "$MODEL_DIR" 2>/dev/null || true
 
 if ! id lloyd >/dev/null 2>&1; then
   useradd --system --home-dir /var/lib/lloyd --create-home --shell /usr/sbin/nologin lloyd
 fi
+install -d -o lloyd -g lloyd -m 0755 "$MODEL_DIR"
 chown -R lloyd:lloyd /var/lib/lloyd
 
 echo "[5/6] Installing offline model..."
 if [[ ! -s "$MODEL_PATH" ]]; then
   if ! curl --fail --location --retry 2 "$MODEL_RELEASE_URL" -o "$TMP/lloyd-model.gguf"; then
-    echo "No GitHub Release model asset found; downloading the published GGUF quantisation from Hugging Face..."
+    echo "Pinned GitHub Release asset unavailable; downloading the upstream GGUF from Hugging Face..."
     curl --fail --location --retry 2 "$MODEL_HF_URL" -o "$TMP/lloyd-model.gguf"
   fi
   test -s "$TMP/lloyd-model.gguf"
