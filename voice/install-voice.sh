@@ -14,7 +14,7 @@ URL="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 echo "[1/5] Installing audio, GPIO and Python dependencies..."
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  espeak-ng libportaudio2 portaudio19-dev unzip python3-venv \
+  espeak-ng libportaudio2 portaudio19-dev alsa-utils unzip python3-venv \
   python3-gpiozero python3-lgpio
 
 echo "[2/5] Creating isolated voice environment..."
