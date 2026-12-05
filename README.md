@@ -19,6 +19,8 @@ lloyd setup
 lloyd
 lloyd status
 lloyd voice
+
+# Open the local web dashboard in a browser at http://<PI-IP>:2674/
 ```
 
 The installer downloads build dependencies, builds llama.cpp locally for the target architecture, and installs the pinned default GGUF model from the `lloyd-model-v0.1` GitHub Release. It verifies the model's SHA-256 digest before installation. Internet is required during installation; local inference afterwards does not require a cloud API or internet connection.
@@ -40,6 +42,19 @@ Default model: `SmolLM2-360M-Instruct-Q4_K_M.gguf`, distributed in the project r
 `lloyd setup` opens a keyboard-driven terminal configuration flow and saves settings in the current user's configuration directory. `lloyd` starts a local terminal chat. No graphical desktop is required.
 
 The current chat loop processes each prompt independently; conversation history is not yet retained between prompts.
+
+## Local web dashboard and network finder
+
+The installer also enables a local dashboard on TCP port 2674. Open `http://<PI-IP>:2674/` for system status, interactive setup, and local text chat. Open `http://<PI-IP>:2674/finder` to scan the hosting device’s local IPv4 `/24` network for other Lloyd instances and load a selected dashboard in an iframe. The finder scan is performed by the Lloyd server; a standalone HTML file cannot freely scan LAN devices because browsers restrict cross-origin network probing. The finder page is available as `web/finder.html` and is served by Lloyd.
+
+The dashboard is intended only for a trusted private LAN. **It currently has no login or TLS**, and anyone on that LAN who can reach port 2674 can change settings and submit prompts. Do not expose port 2674 to the public internet or forward it from your router.
+
+`update.sh` updates the command and dashboard without rebuilding llama.cpp or downloading the model:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cgl-create/CL-Tech-Lloyd/main/update.sh -o /tmp/lloyd-update.sh
+sudo bash /tmp/lloyd-update.sh
+```
 
 ## Experimental offline voice mode
 
