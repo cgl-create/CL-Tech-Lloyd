@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
-"""Experimental push-to-talk offline voice interface for CGL+ Lloyd."""
+"""CGL+ Lloyd offline voice assistant with local Vosk wake-word detection."""
 from __future__ import annotations
 
 import argparse
 import json
 import queue
+import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
+
+import os
 
 MODEL = Path("/var/lib/lloyd/models/lloyd-model.gguf")
 VOSK_MODEL = Path("/var/lib/lloyd/models/vosk-model-small-en-us-0.15")
 LLAMA = "/usr/local/bin/llama-cli"
-CONFIG = Path(__import__("os").environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "lloyd/lloyd.conf"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "lloyd/lloyd.conf"
+LED_CONFIG = Path("/etc/lloyd/led.conf")
 
 
-def settings():
+def read_kv(path: Path) -> dict:
     values = {}
-    if CONFIG.exists():
-        for line in CONFIG.read_text(errors="replace").splitlines():
+    try:
+        for line in path.read_text(errors="replace").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values
+
+
+def settings():
+    values = read_kv(CONFIG)
     return {
         "name": values.get("name", "Lloyd"),
         "threads": values.get("threads", "3"),
@@ -31,35 +43,51 @@ def settings():
     }
 
 
-def speak(text: str):
-    if not text.strip():
-        return
-    subprocess.run(["espeak-ng", "-s", "145", text], check=False)
+class StatusLED:
+    """Optional common-cathode/anode RGB LED. Disabled until /etc/lloyd/led.conf enables it."""
+    COLORS = {
+        "idle": (0.0, 0.0, 0.0),
+        "listening": (0.0, 0.0, 1.0),
+        "thinking": (1.0, 0.45, 0.0),
+        "speaking": (0.0, 1.0, 0.0),
+        "error": (1.0, 0.0, 0.0),
+    }
 
+    def __init__(self):
+        self.led = None
+        cfg = read_kv(LED_CONFIG)
+        if cfg.get("enabled", "false").lower() != "true":
+            return
+        try:
+            from gpiozero import RGBLED
+            common = cfg.get("common", "cathode").lower()
+            if common not in ("cathode", "anode"):
+                raise ValueError("LED common must be cathode or anode")
+            self.led = RGBLED(
+                red=int(cfg.get("red_gpio", "17")),
+                green=int(cfg.get("green_gpio", "27")),
+                blue=int(cfg.get("blue_gpio", "22")),
+                active_high=(common == "cathode"),
+            )
+        except Exception as exc:
+            print(f"RGB LED unavailable: {exc}", file=sys.stderr)
 
-def listen_once(vosk_model, sd):
-    audio_queue = queue.Queue()
-    finished = threading.Event()
-
-    def callback(indata, frames, time_info, status):
-        if status:
-            print(f"Audio input: {status}", file=sys.stderr)
-        audio_queue.put(bytes(indata))
-
-    recognizer = vosk.KaldiRecognizer(vosk_model, 16000)
-    print("Listening. Press Enter when you have finished speaking.")
-    with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16",
-                           channels=1, callback=callback):
-        stopper = threading.Thread(target=lambda: (sys.stdin.readline(), finished.set()), daemon=True)
-        stopper.start()
-        while not finished.is_set():
+    def set(self, state: str):
+        if self.led:
             try:
-                data = audio_queue.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            recognizer.AcceptWaveform(data)
-    result = json.loads(recognizer.FinalResult())
-    return result.get("text", "").strip()
+                self.led.color = self.COLORS.get(state, self.COLORS["idle"])
+            except Exception as exc:
+                print(f"RGB LED update failed: {exc}", file=sys.stderr)
+
+    def close(self):
+        if self.led:
+            self.led.off()
+            self.led.close()
+
+
+def speak(text: str):
+    if text.strip():
+        subprocess.run(["espeak-ng", "-s", "145", text], check=False)
 
 
 def ask_lloyd(prompt: str, cfg: dict) -> str:
@@ -88,11 +116,83 @@ def ask_lloyd(prompt: str, cfg: dict) -> str:
     return result.stdout.strip()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="CGL+ Lloyd offline voice mode")
-    parser.add_argument("--once", action="store_true", help="listen for one request, then exit")
-    args = parser.parse_args()
+def make_audio_stream(sd, audio_queue):
+    def callback(indata, frames, time_info, status):
+        if status:
+            print(f"Audio input: {status}", file=sys.stderr)
+        audio_queue.put(bytes(indata))
+    return sd.RawInputStream(
+        samplerate=16000, blocksize=4000, dtype="int16",
+        channels=1, callback=callback
+    )
 
+
+def rms_int16(data: bytes) -> float:
+    import array
+    samples = array.array("h")
+    samples.frombytes(data[:len(data) - (len(data) % 2)])
+    if not samples:
+        return 0.0
+    return (sum(x * x for x in samples) / len(samples)) ** 0.5
+
+
+def wake_detect(vosk, sd, led):
+    """Wait continuously for 'Hey Lloyd'. Returns after the phrase is recognized."""
+    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+    audio_queue = queue.Queue(maxsize=40)
+    print("Wake-word mode active. Say: Hey Lloyd")
+    led.set("idle")
+    with make_audio_stream(sd, audio_queue):
+        while True:
+            data = audio_queue.get()
+            led.set("listening")
+            if recognizer.AcceptWaveform(data):
+                phrase = json.loads(recognizer.Result()).get("text", "").lower()
+            else:
+                phrase = json.loads(recognizer.PartialResult()).get("partial", "").lower()
+            normalized = re.sub(r"[^a-z ]", " ", phrase)
+            normalized = " ".join(normalized.split())
+            if re.search(r"\bhey\s+(lloyd|loyd|lord)\b", normalized):
+                led.set("speaking")
+                print("Wake word detected.")
+                return
+
+
+def capture_command(vosk, sd, led) -> str:
+    """Capture one utterance, ending after silence or a 12-second limit."""
+    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+    audio_queue = queue.Queue(maxsize=40)
+    started = time.monotonic()
+    last_voice = started
+    heard_speech = False
+    final_text = ""
+    print("Listening for your request...")
+    led.set("listening")
+    with make_audio_stream(sd, audio_queue):
+        while time.monotonic() - started < 12:
+            try:
+                data = audio_queue.get(timeout=0.5)
+            except queue.Empty:
+                if heard_speech and time.monotonic() - last_voice > 1.4:
+                    break
+                continue
+            if rms_int16(data) > 260:
+                heard_speech = True
+                last_voice = time.monotonic()
+            if recognizer.AcceptWaveform(data):
+                text = json.loads(recognizer.Result()).get("text", "").strip()
+                if text:
+                    final_text = (final_text + " " + text).strip()
+            else:
+                partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
+                if partial:
+                    heard_speech = True
+                    last_voice = time.monotonic()
+    tail = json.loads(recognizer.FinalResult()).get("text", "").strip()
+    return (final_text + " " + tail).strip()
+
+
+def check_requirements():
     if not MODEL.is_file():
         raise SystemExit(f"Model not found: {MODEL}")
     if not VOSK_MODEL.is_dir():
@@ -102,41 +202,84 @@ def main():
         )
     if not Path(LLAMA).is_file():
         raise SystemExit(f"llama-cli not found: {LLAMA}")
-
     try:
         import sounddevice as sd
         import vosk
     except ImportError as exc:
-        raise SystemExit(
-            f"Missing voice dependency ({exc}). Run: "
-            "sudo bash /opt/lloyd/voice/install-voice.sh"
-        )
+        raise SystemExit(f"Missing voice dependency ({exc}). Install voice support first.")
+    return sd, vosk
 
+
+def main():
+    parser = argparse.ArgumentParser(description="CGL+ Lloyd offline voice interface")
+    parser.add_argument("--once", action="store_true", help="use push-to-talk once")
+    parser.add_argument("--wake-word", action="store_true", help="always listen locally for Hey Lloyd")
+    args = parser.parse_args()
+    sd, vosk = check_requirements()
     cfg = settings()
-    vosk_model = vosk.Model(str(VOSK_MODEL))
+    model = vosk.Model(str(VOSK_MODEL))
+    led = StatusLED()
     print(f"{cfg['name']} | CGL+ Lloyd | OFFLINE VOICE")
-    print("Press Enter to start listening; press Enter again to finish.")
-    print("Say 'exit' or press Ctrl+C to quit.")
-    while True:
-        input("\nPress Enter to talk...")
-        try:
-            transcript = listen_once(vosk_model, sd)
-            if not transcript:
-                print("I didn't catch that. Try again.")
-                continue
-            print(f"You: {transcript}")
-            if transcript.lower() in {"exit", "quit", "stop"}:
-                break
-            print("Lloyd is thinking...")
-            answer = ask_lloyd(transcript, cfg)
-            print(f"\nLloyd: {answer}")
-            speak(answer)
-        except KeyboardInterrupt:
-            print("\nExiting voice mode.")
-            break
-        except Exception as exc:
-            print(f"Voice error: {exc}", file=sys.stderr)
-            print("Check the microphone, audio device and voice installation.")
+    try:
+        if args.wake_word:
+            while True:
+                wake_detect(model, sd, led)
+                speak("I'm listening.")
+                prompt = capture_command(model, sd, led)
+                if not prompt:
+                    speak("I didn't catch that. Say Hey Lloyd to try again.")
+                    led.set("idle")
+                    continue
+                print(f"You: {prompt}")
+                if prompt.lower() in {"exit", "quit", "stop"}:
+                    speak("Wake word mode stopped.")
+                    break
+                led.set("thinking")
+                print("Lloyd is thinking...")
+                answer = ask_lloyd(prompt, cfg)
+                print(f"Lloyd: {answer}")
+                led.set("speaking")
+                speak(answer)
+                led.set("idle")
+        else:
+            print("Push-to-talk mode. Press Enter to start; press Enter again to finish.")
+            while True:
+                input("\nPress Enter to talk (Ctrl+C to quit)...")
+                audio_queue = queue.Queue()
+                recognizer = vosk.KaldiRecognizer(model, 16000)
+                finished = threading.Event()
+                def callback(indata, frames, time_info, status):
+                    if status:
+                        print(f"Audio input: {status}", file=sys.stderr)
+                    audio_queue.put(bytes(indata))
+                print("Listening. Press Enter to finish.")
+                led.set("listening")
+                with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16",
+                                       channels=1, callback=callback):
+                    stopper = threading.Thread(target=lambda: (sys.stdin.readline(), finished.set()), daemon=True)
+                    stopper.start()
+                    while not finished.is_set():
+                        try:
+                            data = audio_queue.get(timeout=0.2)
+                        except queue.Empty:
+                            continue
+                        recognizer.AcceptWaveform(data)
+                transcript = json.loads(recognizer.FinalResult()).get("text", "").strip()
+                if not transcript:
+                    print("I didn't catch that.")
+                    led.set("idle")
+                    continue
+                print(f"You: {transcript}")
+                led.set("thinking")
+                answer = ask_lloyd(transcript, cfg)
+                print(f"Lloyd: {answer}")
+                led.set("speaking")
+                speak(answer)
+                led.set("idle")
+    except KeyboardInterrupt:
+        print("\nExiting voice mode.")
+    finally:
+        led.close()
 
 
 if __name__ == "__main__":
