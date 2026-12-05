@@ -62,6 +62,18 @@ EOF
     fi
     exec "$VOICE_PY" "$VOICE_APP"
     ;;
+  wake)
+    if [[ ! -x /opt/lloyd/voice-venv/bin/python ]]; then
+      echo "Install voice support first: sudo bash /opt/lloyd/voice/install-voice.sh"
+      exit 1
+    fi
+    sudo systemctl enable --now lloyd-wakeword.service
+    echo "Hey Lloyd wake-word listener enabled."
+    ;;
+  wake-stop)
+    sudo systemctl disable --now lloyd-wakeword.service
+    echo "Hey Lloyd wake-word listener stopped."
+    ;;
   chat)
     if [[ ! -x "$LLAMA" || ! -s "$MODEL" ]]; then
       echo "Lloyd runtime/model is not installed. Run the installer again."
