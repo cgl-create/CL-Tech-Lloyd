@@ -22,13 +22,13 @@ if [[ -f "$TMP/src/voice/voice.py" ]]; then
   cp -a "$TMP/src/voice/." "$APP_DIR/voice/"
 fi
 echo "[3/4] Installing and enabling dashboard service..."
-install -m 0644 "$TMP/src/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service
+install -m 0644 "$TMP/src/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service\nif [[ -f "$TMP/src/systemd/lloyd-wakeword.service" ]]; then\n  install -m 0644 "$TMP/src/systemd/lloyd-wakeword.service" /etc/systemd/system/lloyd-wakeword.service\nfi
 systemctl daemon-reload
 systemctl enable --now lloyd-web.service
 echo "[4/4] Checking service..."
 systemctl --no-pager --full status lloyd-web.service || true
 IP="$(hostname -I | awk '{print $1}')"
 echo
-echo "Update complete. Existing model and llama.cpp build were left untouched."
+echo "Update complete. Existing model and llama.cpp build were left untouched."\necho "Install voice dependencies with: sudo bash /opt/lloyd/voice/install-voice.sh"\necho "Enable wake word with: lloyd wake"
 echo "Dashboard: http://$IP:2674/"
 echo "Network finder: http://$IP:2674/finder"
