@@ -192,6 +192,66 @@ def capture_command(vosk, sd, led) -> str:
     return (final_text + " " + tail).strip()
 
 
+def select_usb_microphone(sd):
+    """Prefer a USB audio capture device; fall back to the configured system default."""
+    configured = read_kv(Path("/etc/lloyd/audio.conf")).get("input_device", "auto")
+    devices = sd.query_devices()
+    if configured != "auto":
+        return int(configured)
+    for index, device in enumerate(devices):
+        if device.get("max_input_channels", 0) > 0 and "usb" in device.get("name", "").lower():
+            return index
+    default_input = sd.default.device[0]
+    if default_input is None or int(default_input) < 0:
+        raise RuntimeError("No microphone input device is available. Check the USB microphone and ALSA.")
+    return int(default_input)
+
+
+def capture_usb_request(vosk, sd, led) -> str:
+    """Capture one request from the Pi-attached USB microphone, stopping after silence."""
+    device = select_usb_microphone(sd)
+    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+    audio_queue = queue.Queue(maxsize=40)
+    started = time.monotonic()
+    last_voice = started
+    heard = False
+    final_text = ""
+    print(f"Listening on Raspberry Pi microphone: {sd.query_devices(device)['name']}")
+    led.set("listening")
+
+    def callback(indata, frames, time_info, status):
+        if status:
+            print(f"USB microphone: {status}", file=sys.stderr)
+        try:
+            audio_queue.put_nowait(bytes(indata))
+        except queue.Full:
+            pass
+
+    with sd.RawInputStream(device=device, samplerate=16000, blocksize=4000,
+                           dtype="int16", channels=1, callback=callback):
+        while time.monotonic() - started < 15:
+            try:
+                data = audio_queue.get(timeout=0.5)
+            except queue.Empty:
+                if heard and time.monotonic() - last_voice > 1.5:
+                    break
+                continue
+            if rms_int16(data) > 260:
+                heard = True
+                last_voice = time.monotonic()
+            if recognizer.AcceptWaveform(data):
+                part = json.loads(recognizer.Result()).get("text", "").strip()
+                if part:
+                    final_text = (final_text + " " + part).strip()
+            else:
+                partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
+                if partial:
+                    heard = True
+                    last_voice = time.monotonic()
+    tail = json.loads(recognizer.FinalResult()).get("text", "").strip()
+    return (final_text + " " + tail).strip()
+
+
 def check_requirements():
     if not MODEL.is_file():
         raise SystemExit(f"Model not found: {MODEL}")
@@ -214,6 +274,7 @@ def main():
     parser = argparse.ArgumentParser(description="CGL+ Lloyd offline voice interface")
     parser.add_argument("--once", action="store_true", help="use push-to-talk once")
     parser.add_argument("--wake-word", action="store_true", help="always listen locally for Hey Lloyd")
+    parser.add_argument("--dashboard-once", action="store_true", help="listen once on the Pi USB microphone, answer, and speak")
     args = parser.parse_args()
     sd, vosk = check_requirements()
     cfg = settings()
@@ -221,7 +282,20 @@ def main():
     led = StatusLED()
     print(f"{cfg['name']} | CGL+ Lloyd | OFFLINE VOICE")
     try:
-        if args.wake_word:
+        if args.dashboard_once:
+            prompt = capture_usb_request(model, sd, led)
+            if not prompt:
+                led.set("error")
+                print(json.dumps({"error": "No speech detected on the Raspberry Pi USB microphone."}))
+                return 2
+            print(f"You: {prompt}")
+            led.set("thinking")
+            answer = ask_lloyd(prompt, cfg)
+            led.set("speaking")
+            speak(answer)
+            print(json.dumps({"text": prompt, "answer": answer}, ensure_ascii=False))
+            led.set("idle")
+        elif args.wake_word:
             while True:
                 wake_detect(model, sd, led)
                 speak("I'm listening.")
