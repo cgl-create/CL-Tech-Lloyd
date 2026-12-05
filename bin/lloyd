@@ -79,7 +79,7 @@ EOF
     done
     ;;
   *)
-    echo "Usage: lloyd [chat|voice|setup|status]"
+    echo "Usage: lloyd [chat|voice|wake|wake-stop|setup|status]"
     exit 2
     ;;
 esac
