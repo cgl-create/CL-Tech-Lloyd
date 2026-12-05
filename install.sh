@@ -79,11 +79,13 @@ if [[ ! -s "$MODEL_PATH" ]]; then
   install -o lloyd -g lloyd -m 0644 "$TMP/lloyd-model.gguf" "$MODEL_PATH"
 fi
 
-echo "[6/6] Configuring startup service..."
+echo "[6/6] Configuring startup services..."
 install -m 0644 "$APP_DIR/systemd/lloyd.service" /etc/systemd/system/lloyd.service
+install -m 0644 "$APP_DIR/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service
 systemctl daemon-reload
 systemctl enable lloyd
 systemctl restart lloyd || true
+systemctl enable --now lloyd-web.service
 
 echo
 echo "CGL+ Lloyd installation finished."
