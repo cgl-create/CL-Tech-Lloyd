@@ -316,7 +316,7 @@ def main():
                 return 2
             print(f"You: {prompt}")
             led.set("thinking")
-            publish_status("thinking", text=prompt)
+            publish_status("thinking", text=prompt, answer="")
             print("VOICE_STATE:thinking", flush=True)
             answer = ask_lloyd(prompt, cfg)
             led.set("speaking")
