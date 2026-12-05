@@ -87,6 +87,12 @@ class Handler(BaseHTTPRequestHandler):
         length = min(int(self.headers.get("Content-Length", "0")), 8192)
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def read_raw(self, limit):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > limit:
+            raise ValueError("Audio payload must be between 1 byte and the configured limit.")
+        return self.rfile.read(length)
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
@@ -157,6 +163,37 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"saved": True, "config": cfg})
             except OSError as exc:
                 return self.send_json({"error": str(exc)}, 500)
+        if path == "/api/transcribe":
+            if self.headers.get("Content-Type", "").split(";", 1)[0].strip() != "application/octet-stream":
+                return self.send_json({"error": "Send mono 16 kHz signed 16-bit PCM audio."}, 415)
+            try:
+                audio = self.read_raw(480000)
+            except (ValueError, OSError) as exc:
+                return self.send_json({"error": str(exc)}, 400)
+            vosk_python = "/opt/lloyd/voice-venv/bin/python"
+            vosk_model = "/var/lib/lloyd/models/vosk-model-small-en-us-0.15"
+            if not os.path.isfile(vosk_python) or not os.path.isdir(vosk_model):
+                return self.send_json({"error": "Local voice recognition is not installed. Run: sudo bash /opt/lloyd/voice/install-voice.sh"}, 503)
+            decoder = (
+                "import json,sys; from vosk import Model,KaldiRecognizer; "
+                "m=Model(" + repr(vosk_model) + "); r=KaldiRecognizer(m,16000); "
+                "r.AcceptWaveform(sys.stdin.buffer.read()); "
+                "print(json.dumps(r.FinalResult()))"
+            )
+            try:
+                result = subprocess.run(
+                    [vosk_python, "-c", decoder], input=audio,
+                    capture_output=True, timeout=35, check=False
+                )
+                if result.returncode != 0:
+                    detail = result.stderr.decode("utf-8", "replace")[-1000:]
+                    return self.send_json({"error": detail or "Local speech recognition failed."}, 500)
+                recognized = json.loads(result.stdout.decode("utf-8", "replace")).get("text", "").strip()
+                if not recognized:
+                    return self.send_json({"error": "No speech was detected. Try again and speak closer to the microphone."}, 422)
+                return self.send_json({"text": recognized})
+            except subprocess.TimeoutExpired:
+                return self.send_json({"error": "Local speech recognition timed out. Try a shorter recording."}, 504)
         if path == "/api/chat":
             prompt = str(data.get("prompt", "")).strip()
             if not prompt or len(prompt) > 1200:
