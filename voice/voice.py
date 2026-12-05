@@ -283,6 +283,7 @@ def main():
     print(f"{cfg['name']} | CGL+ Lloyd | OFFLINE VOICE")
     try:
         if args.dashboard_once:
+            print("VOICE_STATE:listening", flush=True)
             prompt = capture_usb_request(model, sd, led)
             if not prompt:
                 led.set("error")
@@ -290,8 +291,10 @@ def main():
                 return 2
             print(f"You: {prompt}")
             led.set("thinking")
+            print("VOICE_STATE:thinking", flush=True)
             answer = ask_lloyd(prompt, cfg)
             led.set("speaking")
+            print("VOICE_STATE:speaking", flush=True)
             speak(answer)
             print(json.dumps({"text": prompt, "answer": answer}, ensure_ascii=False))
             led.set("idle")
