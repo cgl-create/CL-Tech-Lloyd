@@ -16,6 +16,8 @@ VOLUME_FILE = DATA / "speaker-volume"
 LED_STATE = DATA / "led-state"
 VOLUME_DISPLAY = DATA / "volume-display"
 WAKE_TRIGGER = DATA / "button-trigger"
+BUTTON_HELD = DATA / "button-held"
+BUTTON_RELEASED = DATA / "button-released"
 LED_CONFIG = Path("/etc/lloyd/led.conf")
 BUTTONS = {5: "ACTION", 6: "MUTE", 13: "VOLUME_DOWN", 19: "VOLUME_UP"}
 POLL = 0.02
@@ -171,20 +173,23 @@ class Assistant:
             print("[LloydButtons] Stopped local assistant", flush=True)
         self.process = None
 
-    def action(self):
-        # If the always-on wake-word daemon owns the microphone, trigger it
-        # through a local file signal rather than opening a competing stream.
-        if wakeword_active():
-            # Always send the hardware request. The wake-word process consumes
-            # it only while waiting for a new request; voice.py expires old taps.
-            WAKE_TRIGGER.write_text(str(time.time()))
-            print("[LloydButtons] Action request sent to the local wake-word service", flush=True)
+    def action_press(self):
+        if BUTTON_HELD.exists() or self.running():
             return
-        if self.running():
-            self.stop()
-            LED_STATE.write_text("idle")
-        else:
-            self.start()
+        BUTTON_RELEASED.unlink(missing_ok=True)
+        BUTTON_HELD.write_text(str(time.time()))
+        if wakeword_active():
+            WAKE_TRIGGER.write_text(str(time.time()))
+            print("[LloydButtons] Push-to-talk started via wake-word service", flush=True)
+            return
+        self.start()
+
+    def action_release(self):
+        if not BUTTON_HELD.exists():
+            return
+        BUTTON_HELD.unlink(missing_ok=True)
+        BUTTON_RELEASED.write_text(str(time.time()))
+        print("[LloydButtons] Push-to-talk released; processing request", flush=True)
 
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
@@ -214,11 +219,16 @@ def main():
                     changed_at[pin] = now
                 elif value != stable[pin] and now - changed_at[pin] >= DEBOUNCE:
                     stable[pin] = value
-                    if value == 0:
+                    if name == "ACTION":
+                        if value == 0:
+                            print("[LloydButtons] ACTION pressed — push-to-talk active", flush=True)
+                            assistant.action_press()
+                        else:
+                            print("[LloydButtons] ACTION released", flush=True)
+                            assistant.action_release()
+                    elif value == 0:
                         print(f"[LloydButtons] {name} pressed", flush=True)
-                        if name == "ACTION":
-                            assistant.action()
-                        elif name == "MUTE":
+                        if name == "MUTE":
                             muted = not (MUTED.exists() and MUTED.read_text().strip() == "1")
                             MUTED.write_text("1" if muted else "0")
                             print("[LloydButtons] Microphone " + ("muted" if muted else "unmuted"), flush=True)
