@@ -32,15 +32,17 @@ case "${1:-chat}" in
     [[ -n "$value" ]] && THREADS="$value"
     read -rp "Context size [$CONTEXT]: " value
     [[ -n "$value" ]] && CONTEXT="$value"
-    install -d -m 0755 "$(dirname "$USER_CONFIG")"
-    cat > "$USER_CONFIG" <<EOF
+    SETUP_CONFIG="$USER_CONFIG"
+    [[ -f "$WEB_CONFIG" ]] && SETUP_CONFIG="$WEB_CONFIG"
+    install -d -m 0755 "$(dirname "$SETUP_CONFIG")"
+    cat > "$SETUP_CONFIG" <<EOF
 name=$NAME
 threads=$THREADS
 context=$CONTEXT
 max_tokens=$TOKENS
 EOF
-    chmod 0644 "$USER_CONFIG"
-    echo "Saved to $USER_CONFIG"
+    chmod 0664 "$SETUP_CONFIG"
+    echo "Saved to $SETUP_CONFIG"
     echo "Start Lloyd with: lloyd"
     ;;
   status)
