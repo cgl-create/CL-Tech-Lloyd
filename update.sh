@@ -17,7 +17,7 @@ tar -xzf "$TMP/lloyd.tar.gz" -C "$TMP/src" --strip-components=1
 
 echo "[2/4] Installing ALSA mixer support and updating Lloyd files..."
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends alsa-utils
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends alsa-utils python3-lgpio
 install -m 0755 "$TMP/src/bin/lloyd" /usr/local/bin/lloyd
 install -d -o root -g root "$APP_DIR/web"
 cp -a "$TMP/src/web/." "$APP_DIR/web/"
