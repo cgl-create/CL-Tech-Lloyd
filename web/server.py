@@ -203,15 +203,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/voice/audio":
             global VOICE_MUTED, VOICE_VOLUME
             action = str(data.get("action", ""))
+            try:
+                controls = subprocess.run(["amixer", "scontrols"], capture_output=True, text=True, timeout=5).stdout
+                control = next((name for name in ("Master", "PCM", "Speaker") if f"'{name}'" in controls), None)
+                if not control:
+                    return self.send_json({"error": "No Master, PCM or Speaker mixer control was found for the Pi audio device."}, 503)
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                return self.send_json({"error": "amixer is unavailable. Install alsa-utils on the Raspberry Pi."}, 503)
             if action == "mute":
                 VOICE_MUTED = not VOICE_MUTED
-                cmd = ["amixer", "-q", "sset", "Master", "mute" if VOICE_MUTED else "unmute"]
+                cmd = ["amixer", "-q", "sset", control, "mute" if VOICE_MUTED else "unmute"]
             elif action == "volume":
                 direction = str(data.get("direction", ""))
                 if direction not in ("up", "down"):
                     return self.send_json({"error": "Volume direction must be up or down."}, 400)
                 VOICE_VOLUME = max(0, min(100, VOICE_VOLUME + (5 if direction == "up" else -5)))
-                cmd = ["amixer", "-q", "sset", "Master", f"{VOICE_VOLUME}%"]
+                cmd = ["amixer", "-q", "sset", control, f"{VOICE_VOLUME}%"]
             else:
                 return self.send_json({"error": "Unknown audio action."}, 400)
             try:
