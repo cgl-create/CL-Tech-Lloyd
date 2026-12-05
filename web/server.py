@@ -35,12 +35,23 @@ def voice_worker():
             raise RuntimeError("Install Lloyd offline voice support first.")
         proc = subprocess.Popen([python, script, "--dashboard-once"],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True)
+                                text=True, bufsize=1)
         with VOICE_LOCK:
             VOICE_PROCESS = proc
-        stdout, stderr = proc.communicate(timeout=240)
+        output = []
+        for line in proc.stdout:
+            line = line.rstrip()
+            if line.startswith("VOICE_STATE:"):
+                state = line.split(":", 1)[1].strip()
+                if state in ("listening", "thinking", "speaking"):
+                    with VOICE_LOCK:
+                        VOICE_STATE["state"] = state
+            else:
+                output.append(line)
+        stderr = proc.stderr.read()
+        return_code = proc.wait(timeout=10)
         payload = None
-        for line in reversed(stdout.splitlines()):
+        for line in reversed(output):
             try:
                 candidate = json.loads(line)
                 if "text" in candidate or "error" in candidate:
@@ -48,25 +59,17 @@ def voice_worker():
                     break
             except json.JSONDecodeError:
                 continue
-        if proc.returncode != 0 or not payload or payload.get("error"):
+        if return_code != 0 or not payload or payload.get("error"):
             raise RuntimeError((payload or {}).get("error") or stderr[-1200:] or "Pi microphone voice task failed.")
         with VOICE_LOCK:
             VOICE_STATE.update({"state": "done", "text": payload.get("text", ""),
                                 "answer": payload.get("answer", ""), "error": ""})
-    except subprocess.TimeoutExpired:
-        try:
-            proc.kill()
-        except Exception:
-            pass
-        with VOICE_LOCK:
-            VOICE_STATE.update({"state": "error", "error": "Voice task timed out."})
     except Exception as exc:
         with VOICE_LOCK:
             VOICE_STATE.update({"state": "error", "error": str(exc)})
     finally:
         with VOICE_LOCK:
             VOICE_PROCESS = None
-
 
 def read_config():
     values = {"name": "Lloyd", "threads": "3", "context": "512", "max_tokens": "160"}
