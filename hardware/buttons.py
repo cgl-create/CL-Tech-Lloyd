@@ -84,7 +84,7 @@ class LEDAnimator:
         import math
         phase = 0.5 + 0.5 * math.sin(now * 3.4)
         patterns = {
-            "wake_word": (0.40, 0.0, 0.82, 0.25 + 0.75 * phase),
+            "wake_word": (0.0, 0.22, 1.0, 0.25 + 0.75 * phase),
             "listening": (0.0, 0.78, 1.0, 0.30 + 0.70 * phase),
             "thinking": (1.0, 0.38, 0.0, 0.22 + 0.78 * phase),
             "speaking": (0.0, 1.0, 0.20, 0.25 + 0.75 * phase),
