@@ -102,8 +102,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/discover":
             try:
                 network = local_network()
-                hosts = [str(x) for x in network.hosts() if str(x) != self.server.local_ip]
-                found = []
+                hosts = [str(x) for x in network.hosts()]
+                found = [{"ip": self.server.local_ip, "url": f"http://{self.server.local_ip}:{PORT}"}]
                 def probe(host):
                     try:
                         with socket.create_connection((host, PORT), timeout=0.22) as conn:
