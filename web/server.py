@@ -24,6 +24,25 @@ VOICE_PROCESS = None
 MIC_MUTED = Path('/var/lib/lloyd/mic-muted').is_file() and Path('/var/lib/lloyd/mic-muted').read_text().strip() == '1'
 VOICE_VOLUME = 70
 REPEAT_PROCESS = None
+BUTTON_HELD = DATA / "button-held"
+BUTTON_RELEASED = DATA / "button-released"
+BUTTON_TRIGGER = DATA / "button-trigger"
+LED_STATE = DATA / "led-state"
+VOLUME_FILE = DATA / "speaker-volume"
+
+def current_volume():
+    try:
+        return max(0, min(100, int(VOLUME_FILE.read_text().strip())))
+    except (OSError, ValueError):
+        return 70
+
+def current_muted():
+    try:
+        return MIC_MUTED_FILE.read_text().strip() == "1"
+    except OSError:
+        return False
+
+MIC_MUTED_FILE = DATA / "mic-muted"
 
 def voice_worker():
     global VOICE_PROCESS
@@ -92,7 +111,19 @@ def status():
     except Exception:
         mem = "Unknown"
     wake_word = subprocess.run(["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-    return {"name": cfg["name"], "model": MODEL.is_file(), "runtime": os.access(LLAMA, os.X_OK), "memory_available": mem, "port": PORT, "wake_word": wake_word}
+    try:
+        assistant_state = LED_STATE.read_text().strip()
+    except OSError:
+        assistant_state = "idle"
+    return {
+        "name": cfg["name"], "model": MODEL.is_file(),
+        "runtime": os.access(LLAMA, os.X_OK), "memory_available": mem,
+        "port": PORT, "wake_word": wake_word,
+        "assistant_state": assistant_state,
+        "action_held": BUTTON_HELD.exists(),
+        "muted": current_muted(), "volume": current_volume(),
+        "controls_source": "shared-hardware-state"
+    }
 
 def local_network():
     # Determine the LAN-facing IPv4 address without sending traffic.
@@ -155,7 +186,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file("finder.html", "text/html; charset=utf-8")
         if path == "/api/voice/status":
             with VOICE_LOCK:
-                return self.send_json(dict(VOICE_STATE))
+                snapshot = dict(VOICE_STATE)
+            try:
+                physical_state = LED_STATE.read_text().strip()
+            except OSError:
+                physical_state = "idle"
+            wake_active = subprocess.run(
+                ["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ).returncode == 0
+            if wake_active and physical_state in ("wake_word", "listening", "thinking", "speaking", "error", "idle"):
+                snapshot["state"] = physical_state
+            snapshot["action_held"] = BUTTON_HELD.exists()
+            snapshot["muted"] = current_muted()
+            snapshot["volume"] = current_volume()
+            snapshot["source"] = "physical-button" if wake_active and (BUTTON_HELD.exists() or physical_state != "idle") else "dashboard"
+            return self.send_json(snapshot)
         if path == "/api/health":
             return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
         if path == "/api/status":
@@ -212,26 +258,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "eSpeak NG is not installed on the Raspberry Pi."}, 503)
         if path == "/api/voice/action":
             global VOICE_PROCESS
+            DATA.mkdir(parents=True, exist_ok=True)
+            # The dashboard and GPIO buttons share these marker files. A second
+            # Action click releases push-to-talk instead of killing the worker.
+            if BUTTON_HELD.exists():
+                BUTTON_HELD.unlink(missing_ok=True)
+                BUTTON_RELEASED.write_text(str(__import__("time").time()))
+                return self.send_json({"state": "processing", "released": True})
             with VOICE_LOCK:
                 current = VOICE_STATE["state"]
-                proc = VOICE_PROCESS
-                if current in ("listening", "thinking", "speaking") and proc:
-                    proc.terminate()
-                    VOICE_STATE.update({"state": "idle", "error": "Voice action cancelled."})
-                    return self.send_json({"state": "idle", "cancelled": True})
-                if current in ("listening", "thinking", "speaking"):
+                if current in ("starting", "listening", "thinking", "speaking") and VOICE_PROCESS:
                     return self.send_json({"state": current, "busy": True}, 409)
                 VOICE_STATE.update({"state": "starting", "text": "", "answer": "", "error": ""})
+            BUTTON_RELEASED.unlink(missing_ok=True)
+            BUTTON_HELD.write_text(str(__import__("time").time()))
+            wake_active = subprocess.run(
+                ["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ).returncode == 0
+            if wake_active:
+                BUTTON_TRIGGER.write_text(str(__import__("time").time()))
+                return self.send_json({"state": "listening", "triggered": True})
             threading.Thread(target=voice_worker, daemon=True).start()
             return self.send_json({"state": "starting"})
         if path == "/api/voice/audio":
-            global MIC_MUTED, VOICE_VOLUME
             action = str(data.get("action", ""))
+            DATA.mkdir(parents=True, exist_ok=True)
             if action == "mute":
-                MIC_MUTED = not MIC_MUTED
-                DATA.mkdir(parents=True, exist_ok=True)
-                (DATA / "mic-muted").write_text("1" if MIC_MUTED else "0")
-                return self.send_json({"muted": MIC_MUTED, "volume": VOICE_VOLUME})
+                muted = not current_muted()
+                MIC_MUTED_FILE.write_text("1" if muted else "0")
+                return self.send_json({"muted": muted, "volume": current_volume()})
             if action == "volume":
                 direction = str(data.get("direction", ""))
                 if direction not in ("up", "down"):
@@ -241,11 +297,12 @@ class Handler(BaseHTTPRequestHandler):
                     control = next((name for name in ("Master", "PCM", "Speaker") if "'" + name + "'" in controls), None)
                     if not control:
                         return self.send_json({"error": "No Master, PCM or Speaker mixer control was found. Check amixer scontrols."}, 503)
-                    VOICE_VOLUME = max(0, min(100, VOICE_VOLUME + (5 if direction == "up" else -5)))
-                    result = subprocess.run(["amixer", "-q", "sset", control, str(VOICE_VOLUME) + "%"], capture_output=True, text=True, timeout=5)
+                    volume = max(0, min(100, current_volume() + (5 if direction == "up" else -5)))
+                    result = subprocess.run(["amixer", "-q", "sset", control, str(volume) + "%"], capture_output=True, text=True, timeout=5)
                     if result.returncode:
                         return self.send_json({"error": result.stderr.strip() or "Could not change speaker volume."}, 503)
-                    return self.send_json({"muted": MIC_MUTED, "volume": VOICE_VOLUME})
+                    VOLUME_FILE.write_text(str(volume))
+                    return self.send_json({"muted": current_muted(), "volume": volume})
                 except (FileNotFoundError, subprocess.TimeoutExpired):
                     return self.send_json({"error": "ALSA mixer utility is unavailable. Install alsa-utils."}, 503)
             return self.send_json({"error": "Unknown audio action."}, 400)
