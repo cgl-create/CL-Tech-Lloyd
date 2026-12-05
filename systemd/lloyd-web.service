@@ -1,0 +1,21 @@
+[Unit]
+Description=CGL+ Lloyd LAN Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lloyd
+Group=lloyd
+WorkingDirectory=/opt/lloyd/web
+ExecStart=/usr/bin/python3 /opt/lloyd/web/server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lloyd
+
+[Install]
+WantedBy=multi-user.target
