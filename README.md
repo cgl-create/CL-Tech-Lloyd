@@ -47,7 +47,7 @@ The current chat loop processes each prompt independently; conversation history 
 
 The installer also enables a local dashboard on TCP port 2674. Open `http://<PI-IP>:2674/` for system status, interactive setup, and local text chat. Open `http://<PI-IP>:2674/my-device.html` to scan the hosting device’s local IPv4 `/24` network for other Lloyd instances and load a selected dashboard in an iframe. The finder scan is performed by the Lloyd server; a standalone HTML file cannot freely scan LAN devices because browsers restrict cross-origin network probing. The finder page is available as `web/finder.html` and is served by Lloyd.
 
-The dashboard is intended only for a trusted private LAN. **It currently has no login or TLS**, and anyone on that LAN who can reach port 2674 can change settings and submit prompts. Do not expose port 2674 to the public internet or forward it from your router.
+The dashboard is intended only for a trusted private LAN. **It currently has no login or TLS**, and anyone on that LAN who can reach port 2674 can change settings, submit prompts, and use the local microphone transcription endpoint. Do not expose port 2674 to the public internet or forward it from your router.
 
 `update.sh` updates the command and dashboard without rebuilding llama.cpp or downloading the model:
 
@@ -82,7 +82,7 @@ Voice support is optional. Install it once:
 sudo bash /opt/lloyd/voice/install-voice.sh
 ```
 
-The voice stack uses Vosk small English speech recognition, eSpeak NG speech output, PortAudio/sounddevice microphone capture, and the local llama.cpp model.
+The voice stack uses Vosk small English speech recognition, eSpeak NG speech output, PortAudio/sounddevice microphone capture, and the local llama.cpp model. The dashboard also supports local browser microphone capture: it sends mono 16 kHz PCM to `/api/transcribe`, where Vosk runs on the Pi. Its **Action** button starts/stops capture; **Mute** and **Volume − / +** control browser speech output. Browser microphone access requires a secure context and permission. Recognition is local; playback uses the browser's speech engine.
 
 - `lloyd voice` starts push-to-talk mode.
 - `lloyd wake` enables the persistent local wake-word service.
