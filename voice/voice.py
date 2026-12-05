@@ -117,11 +117,18 @@ def ask_lloyd(prompt: str, cfg: dict) -> str:
     return result.stdout.strip()
 
 
+def microphone_muted() -> bool:
+    try:
+        return Path("/var/lib/lloyd/mic-muted").read_text().strip() == "1"
+    except OSError:
+        return False
+
+
 def make_audio_stream(sd, audio_queue):
     def callback(indata, frames, time_info, status):
         if status:
             print(f"Audio input: {status}", file=sys.stderr)
-        audio_queue.put(bytes(indata))
+        audio_queue.put(bytes(len(indata)) if microphone_muted() else bytes(indata))
     return sd.RawInputStream(
         samplerate=16000, blocksize=4000, dtype="int16",
         channels=1, callback=callback
@@ -224,7 +231,7 @@ def capture_usb_request(vosk, sd, led) -> str:
         if status:
             print(f"USB microphone: {status}", file=sys.stderr)
         try:
-            audio_queue.put_nowait(bytes(indata))
+            audio_queue.put_nowait(bytes(len(indata)) if microphone_muted() else bytes(indata))
         except queue.Full:
             pass
 
