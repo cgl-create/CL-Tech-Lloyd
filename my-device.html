@@ -1,74 +1,21 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101114">
-<title>CGL+ Lloyd Network Finder</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101114"><title>CGL+ Lloyd · Device discovery</title>
 <style>
-:root{color-scheme:dark;--bg:#101114;--panel:#191b20;--line:#30333b;--yellow:#f2c94c;--muted:#a4a8b2}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f4f5;font:15px/1.55 system-ui,sans-serif}
-header{padding:20px max(18px,calc((100% - 1050px)/2));border-bottom:1px solid var(--line)}header b{color:var(--yellow)}
-main{max-width:1050px;margin:25px auto;padding:0 16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin-bottom:14px}
-.muted{color:var(--muted)}button{background:var(--yellow);color:#171717;border:0;border-radius:9px;padding:11px 16px;font-weight:700;cursor:pointer}
-input{background:#101216;color:white;border:1px solid var(--line);border-radius:9px;padding:11px;font:inherit;min-width:0;flex:1}
-.row{display:flex;gap:10px;flex-wrap:wrap}#devices{display:grid;gap:8px;margin-top:14px}.device{padding:12px;border:1px solid var(--line);border-radius:10px;display:flex;justify-content:space-between;gap:12px;align-items:center}
-a{color:var(--yellow)}iframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:12px;background:#fff}
-.notice{border-left:3px solid var(--yellow);padding:10px 13px;background:#22232a;border-radius:5px}
-@media(max-width:600px){.device{align-items:flex-start;flex-direction:column}iframe{height:65vh}}
-</style>
-</head>
-<body>
-<header><b>CGL+</b> Lloyd Network Finder</header>
-<main>
-<section class="card">
-<h2>Find Lloyd devices</h2>
-<p class="muted">The network scan must be executed by a Lloyd server running on your local network. A static GitHub-hosted page cannot scan your private Wi-Fi network by itself.</p>
-<div class="notice" id="hostingNotice">Checking how this page is hosted…</div>
-<div style="margin-top:16px">
-<label for="piAddress">Raspberry Pi address or hostname</label>
-<div class="row" style="margin-top:7px"><input id="piAddress" placeholder="e.g. 192.168.1.25 or lloyd.local"><button id="openLocal">Open local finder</button></div>
-<p class="muted">This opens the finder served directly by your Pi at port 2674. Use an address reachable from this device.</p>
-</div>
-<button id="scan">Scan local network</button> <span id="state" class="muted">Ready.</span>
-<p id="range" class="muted"></p><div id="devices"></div>
-</section>
-<section class="card"><h2>Selected Lloyd dashboard</h2><p class="muted" id="selected">Select a discovered device to load its dashboard here.</p><iframe id="frame" title="Lloyd dashboard" src="about:blank" loading="lazy"></iframe></section>
-</main>
+:root{color-scheme:dark;--bg:#0c0d10;--panel:#17191f;--line:#2b2e37;--yellow:#f2c94c;--muted:#a1a5b0;--green:#69d5a2}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#33301d 0,transparent 42%),var(--bg);color:#f5f5f6;font:15px/1.5 system-ui,sans-serif;min-height:100vh}header{height:72px;border-bottom:1px solid #292b32;display:flex;align-items:center;justify-content:space-between;padding:0 max(22px,calc((100% - 1080px)/2));backdrop-filter:blur(16px)}.brand{font-weight:800;letter-spacing:.02em}.brand i{color:var(--yellow);font-style:normal}.tag{font-size:11px;letter-spacing:.14em;color:var(--muted)}main{max-width:1080px;margin:54px auto;padding:0 20px}.eyebrow{color:var(--yellow);letter-spacing:.16em;font-size:11px;font-weight:800}.hero{max-width:700px;margin-bottom:30px}h1{font-size:clamp(34px,6vw,58px);line-height:1.03;letter-spacing:-.045em;margin:12px 0}p{color:var(--muted)}.panel{background:linear-gradient(145deg,#1c1e25,#14161b);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 22px 70px #0005}.row{display:flex;gap:12px;flex-wrap:wrap}input{flex:1;min-width:220px;background:#0d0f13;border:1px solid #363943;border-radius:12px;color:white;padding:14px;font:inherit;outline:none}input:focus{border-color:var(--yellow);box-shadow:0 0 0 3px #f2c94c22}button{border:0;border-radius:12px;padding:13px 18px;background:var(--yellow);color:#171717;font-weight:800;font:inherit;cursor:pointer;transition:transform .18s,filter .18s}button:hover{transform:translateY(-2px);filter:brightness(1.08)}button:disabled{opacity:.5;cursor:wait;transform:none}.secondary{background:#2a2d35;color:white}.notice{border:1px solid #49412a;background:#282416;color:#e7dcae;border-radius:12px;padding:13px;margin:18px 0}.status{display:flex;align-items:center;gap:10px;margin-top:18px;color:var(--muted)}.dot{width:9px;height:9px;border-radius:50%;background:#747986}.dot.live{background:var(--green);box-shadow:0 0 15px #69d5a2}.dot.scan{background:var(--yellow);animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.25;transform:scale(.7)}}#devices{display:grid;gap:10px;margin-top:20px}.device{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:17px;border:1px solid #343741;background:#101217;border-radius:15px;animation:rise .35s both}.device strong{display:block}.device small{color:var(--muted)}@keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}.empty{padding:26px;text-align:center;color:var(--muted);border:1px dashed #41444d;border-radius:14px;margin-top:18px}.foot{font-size:12px;margin:22px 2px;color:#777d89}@media(max-width:620px){main{margin:34px auto}.panel{padding:17px}.device{align-items:flex-start;flex-direction:column}header{height:60px}}
+</style></head><body>
+<header><div class="brand"><i>CGL+</i> Lloyd</div><div class="tag">DEVICE DISCOVERY</div></header>
+<main><div class="hero"><div class="eyebrow">LOCAL NETWORK · PORT 2674</div><h1>Find your Lloyd.</h1><p>Discover Lloyd devices on this Wi-Fi network, then open the selected device directly. No dashboard nested inside a finder.</p></div>
+<section class="panel"><h2 style="margin:0 0 6px">Connect to your Raspberry Pi</h2><p id="intro" style="margin:0 0 18px">Checking where this page is running…</p>
+<div id="handoff" hidden><div class="notice">This is the public GitHub Pages website. Your browser cannot ask it to scan your private Wi-Fi. Enter your Pi's local address to open the scanner running on the Pi.</div><div class="row"><input id="piAddress" autocomplete="url" placeholder="192.168.1.25 or lloyd.local"><button id="openLocal">Open local scanner</button></div></div>
+<div id="localControls" hidden><div class="row"><button id="scan">⌕ &nbsp; Scan this network</button><button class="secondary" id="openThis">Open this Lloyd dashboard</button></div></div>
+<div class="status"><span class="dot" id="dot"></span><span id="state" aria-live="polite">Ready.</span></div><p id="range" style="font-size:12px"></p><div id="devices"></div></section>
+<div class="foot">CGL+ Lloyd · Discovery checks the local IPv4 /24 subnet for the Lloyd service on TCP port 2674.</div></main>
 <script>
-const scanBtn=document.getElementById("scan"),state=document.getElementById("state"),range=document.getElementById("range"),devices=document.getElementById("devices"),frame=document.getElementById("frame"),selected=document.getElementById("selected"),notice=document.getElementById("hostingNotice");
-const isPiServer=location.port==="2674";
-notice.textContent=isPiServer
- ? "This page is being served by Lloyd on port 2674. Local network discovery is available."
- : "This is the public website copy. It cannot access your private LAN scan API. Enter your Pi's local IP above, or open this page at http://PI-IP:2674/my-device.html.";
-document.getElementById("openLocal").addEventListener("click",()=>{
- let value=document.getElementById("piAddress").value.trim();
- if(!value){state.textContent="Enter your Raspberry Pi's IP address or hostname first.";return}
- value=value.replace(/^https?:\/\//i,"").replace(/\/$/,"");
- if(/[\s/?#]/.test(value)){state.textContent="Enter only an IP address or hostname.";return}
- location.href="http://"+value+":2674/my-device.html";
-});
-scanBtn.addEventListener("click",async()=>{
- scanBtn.disabled=true;state.textContent="Checking discovery service…";devices.replaceChildren();range.textContent="";
- try{
-  if(!isPiServer)throw Error("This page is hosted by the public website, not your Pi. Enter your Pi's local IP above and choose Open local finder. The local page will perform the scan.");
-  const r=await fetch("/api/discover",{cache:"no-store"});
-  const type=r.headers.get("content-type")||"";
-  const body=await r.text();
-  if(!type.includes("application/json"))throw Error("The discovery endpoint returned a webpage instead of JSON. Confirm the Pi's Lloyd web service is running on port 2674, then reload its local finder page.");
-  let d;try{d=JSON.parse(body)}catch{throw Error("The discovery service returned invalid JSON. Check the Lloyd server logs on the Pi.")}
-  if(!r.ok)throw Error(d.error||"Discovery failed.");
-  range.textContent="Network checked: "+d.network;
-  state.textContent=d.devices.length+" Lloyd device(s) found.";
-  if(!d.devices.length){devices.textContent="No Lloyd devices responded on port 2674.";return}
-  for(const item of d.devices){
-   const row=document.createElement("div");row.className="device";
-   const label=document.createElement("span");label.textContent="CGL+ Lloyd — "+item.ip+":2674";
-   const open=document.createElement("button");open.textContent="Load dashboard";
-   open.addEventListener("click",()=>{frame.src=item.url+"/";selected.textContent="Showing "+item.url+" inside the frame. If embedding is blocked, open "+item.url+" directly."});
-   row.append(label,open);devices.append(row);
-  }
- }catch(e){state.textContent=e.message}
- finally{scanBtn.disabled=false}
-});
-</script>
-</body></html>
+const $=id=>document.getElementById(id),local=location.port==="2674"&&["http:","https:"].includes(location.protocol);
+$("intro").textContent=local?"This scanner is running on your Lloyd host. It will check the local subnet for other Lloyd devices.":"This page is hosted publicly. Network discovery must run from a device on your Wi-Fi.";
+$("handoff").hidden=local;$("localControls").hidden=!local;
+$("openLocal").onclick=()=>{let host=$("piAddress").value.trim().replace(/^https?:\\/\\//i,"").replace(/\\/$/,"");if(!host||/[\\s/?#]/.test(host)){setState("Enter only the Pi's IP address or hostname.");return}location.href="http://"+host+":2674/my-device.html"};
+$("openThis").onclick=()=>location.assign("/");
+function setState(s,scanning=false){$("state").textContent=s;$("dot").className="dot"+(scanning?" scan":"")}
+$("scan").onclick=async()=>{const b=$("scan");b.disabled=true;$("devices").replaceChildren();$("range").textContent="";setState("Scanning the local subnet…",true);try{const r=await fetch("/api/discover",{cache:"no-store"});const ct=r.headers.get("content-type")||"";if(!ct.includes("application/json"))throw Error("The Pi discovery service did not return JSON. Restart lloyd-web.service and reload this page.");const d=await r.json();if(!r.ok)throw Error(d.error||"Scan failed");$("range").textContent="Subnet checked: "+d.network;setState(d.devices.length+" Lloyd device"+(d.devices.length===1?"":"s")+" found.");$("dot").className="dot live";if(!d.devices.length){$("devices").innerHTML='<div class="empty">No Lloyd devices responded. Check that each Pi is on this Wi-Fi and its web service is running on port 2674.</div>';return}d.devices.forEach((item,i)=>{const el=document.createElement("div");el.className="device";el.style.animationDelay=(i*55)+"ms";const info=document.createElement("div");const name=document.createElement("strong");name.textContent=item.ip===location.hostname?"This Lloyd device":"CGL+ Lloyd";const sub=document.createElement("small");sub.textContent=item.ip+":2674 · Service online";info.append(name,sub);const btn=document.createElement("button");btn.textContent="Open dashboard →";btn.onclick=()=>location.assign(item.url+"/");el.append(info,btn);$("devices").append(el)})}catch(e){setState(e.message);$("dot").className="dot"}finally{b.disabled=false}};
+</script></body></html>
