@@ -21,7 +21,7 @@ LOCK = threading.Lock()
 VOICE_LOCK = threading.Lock()
 VOICE_STATE = {"state": "idle", "text": "", "answer": "", "error": ""}
 VOICE_PROCESS = None
-VOICE_MUTED = False
+MIC_MUTED = Path('/var/lib/lloyd/mic-muted').is_file() and Path('/var/lib/lloyd/mic-muted').read_text().strip() == '1'
 VOICE_VOLUME = 70
 REPEAT_PROCESS = None
 
@@ -224,33 +224,30 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=voice_worker, daemon=True).start()
             return self.send_json({"state": "starting"})
         if path == "/api/voice/audio":
-            global VOICE_MUTED, VOICE_VOLUME
+            global MIC_MUTED, VOICE_VOLUME
             action = str(data.get("action", ""))
-            try:
-                controls = subprocess.run(["amixer", "scontrols"], capture_output=True, text=True, timeout=5).stdout
-                control = next((name for name in ("Master", "PCM", "Speaker") if f"'{name}'" in controls), None)
-                if not control:
-                    return self.send_json({"error": "No Master, PCM or Speaker mixer control was found for the Pi audio device."}, 503)
-            except (FileNotFoundError, subprocess.TimeoutExpired):
-                return self.send_json({"error": "amixer is unavailable. Install alsa-utils on the Raspberry Pi."}, 503)
             if action == "mute":
-                VOICE_MUTED = not VOICE_MUTED
-                cmd = ["amixer", "-q", "sset", control, "mute" if VOICE_MUTED else "unmute"]
-            elif action == "volume":
+                MIC_MUTED = not MIC_MUTED
+                DATA.mkdir(parents=True, exist_ok=True)
+                (DATA / "mic-muted").write_text("1" if MIC_MUTED else "0")
+                return self.send_json({"muted": MIC_MUTED, "volume": VOICE_VOLUME})
+            if action == "volume":
                 direction = str(data.get("direction", ""))
                 if direction not in ("up", "down"):
                     return self.send_json({"error": "Volume direction must be up or down."}, 400)
-                VOICE_VOLUME = max(0, min(100, VOICE_VOLUME + (5 if direction == "up" else -5)))
-                cmd = ["amixer", "-q", "sset", control, f"{VOICE_VOLUME}%"]
-            else:
-                return self.send_json({"error": "Unknown audio action."}, 400)
-            try:
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-                if result.returncode:
-                    return self.send_json({"error": result.stderr.strip() or "Could not control the Pi audio mixer. Check ALSA/amixer."}, 503)
-                return self.send_json({"muted": VOICE_MUTED, "volume": VOICE_VOLUME})
-            except FileNotFoundError:
-                return self.send_json({"error": "amixer is not installed. Install alsa-utils on the Raspberry Pi."}, 503)
+                try:
+                    controls = subprocess.run(["amixer", "scontrols"], capture_output=True, text=True, timeout=5).stdout
+                    control = next((name for name in ("Master", "PCM", "Speaker") if "'" + name + "'" in controls), None)
+                    if not control:
+                        return self.send_json({"error": "No Master, PCM or Speaker mixer control was found. Check amixer scontrols."}, 503)
+                    VOICE_VOLUME = max(0, min(100, VOICE_VOLUME + (5 if direction == "up" else -5)))
+                    result = subprocess.run(["amixer", "-q", "sset", control, str(VOICE_VOLUME) + "%"], capture_output=True, text=True, timeout=5)
+                    if result.returncode:
+                        return self.send_json({"error": result.stderr.strip() or "Could not change speaker volume."}, 503)
+                    return self.send_json({"muted": MIC_MUTED, "volume": VOICE_VOLUME})
+                except (FileNotFoundError, subprocess.TimeoutExpired):
+                    return self.send_json({"error": "ALSA mixer utility is unavailable. Install alsa-utils."}, 503)
+            return self.send_json({"error": "Unknown audio action."}, 400)
         if path == "/api/transcribe":
             if self.headers.get("Content-Type", "").split(";", 1)[0].strip() != "application/octet-stream":
                 return self.send_json({"error": "Send mono 16 kHz signed 16-bit PCM audio."}, 415)
