@@ -1,54 +1,231 @@
 #!/usr/bin/env python3
-"""CGL+ Lloyd physical button controller for Raspberry Pi GPIO."""
-import json
+"""Direct GPIO controls and animated RGB status light for CGL+ Lloyd."""
+import os
+import signal
+import subprocess
 import time
-import urllib.request
+from pathlib import Path
 import lgpio
 
-BUTTONS = {
-    5: ("ACTION", "/api/voice/action", {}),
-    6: ("MUTE", "/api/voice/audio", {"action": "mute"}),
-    13: ("VOLUME_DOWN", "/api/voice/audio", {"action": "volume", "direction": "down"}),
-    19: ("VOLUME_UP", "/api/voice/audio", {"action": "volume", "direction": "up"}),
-}
-API = "http://127.0.0.1:2674"
-POLL_INTERVAL = 0.02
-DEBOUNCE_SECONDS = 0.06
+APP = Path("/opt/lloyd")
+VOICE = APP / "voice/voice.py"
+PYTHON = APP / "voice-venv/bin/python"
+DATA = Path("/var/lib/lloyd")
+MUTED = DATA / "mic-muted"
+VOLUME_FILE = DATA / "speaker-volume"
+LED_STATE = DATA / "led-state"
+WAKE_TRIGGER = DATA / "button-trigger"
+LED_CONFIG = Path("/etc/lloyd/led.conf")
+BUTTONS = {5: "ACTION", 6: "MUTE", 13: "VOLUME_DOWN", 19: "VOLUME_UP"}
+POLL = 0.02
+DEBOUNCE = 0.06
+LED_PINS = (17, 27, 22)
+LED_HZ = 800
 
-def send(path, payload):
-    request = urllib.request.Request(API + path, data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
+def read_config(path):
+    result = {}
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            print("[LloydButtons] " + path + ": " + response.read().decode(), flush=True)
-    except Exception as exc:
-        print("[LloydButtons] Request failed: " + str(exc), flush=True)
+        for line in path.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                result[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return result
+
+class LEDAnimator:
+    def __init__(self, chip):
+        self.chip = chip
+        self.enabled = False
+        self.active_high = True
+        cfg = read_config(LED_CONFIG)
+        if cfg.get("enabled", "false").lower() != "true":
+            print("[LloydButtons] RGB LED disabled in /etc/lloyd/led.conf", flush=True)
+            return
+        try:
+            common = cfg.get("common", "cathode").lower()
+            if common not in ("cathode", "anode"):
+                raise ValueError("common must be cathode or anode")
+            self.active_high = common == "cathode"
+            pins = tuple(int(cfg.get(k, str(default))) for k, default in zip(
+                ("red_gpio", "green_gpio", "blue_gpio"), LED_PINS))
+            for pin in pins:
+                lgpio.gpio_claim_output(chip, pin, 0 if self.active_high else 1)
+            self.pins = pins
+            self.enabled = True
+            print("[LloydButtons] Animated RGB LED enabled", flush=True)
+        except Exception as exc:
+            print(f"[LloydButtons] RGB LED unavailable: {exc}", flush=True)
+
+    def render(self, colour):
+        if not self.enabled:
+            return
+        for pin, level in zip(self.pins, colour):
+            duty = max(0.0, min(100.0, level * 100.0))
+            if not self.active_high:
+                duty = 100.0 - duty
+            try:
+                lgpio.tx_pwm(self.chip, pin, LED_HZ, duty)
+            except Exception as exc:
+                print(f"[LloydButtons] LED PWM error: {exc}", flush=True)
+                self.enabled = False
+                break
+
+    def update(self, state, now, volume):
+        # Muting always overrides all other assistant states.
+        if MUTED.exists() and MUTED.read_text().strip() == "1":
+            pulse = 0.48 + 0.22 * (0.5 + 0.5 * __import__("math").sin(now * 3.2))
+            self.render((0.62 * pulse, 0.0, 1.0 * pulse))
+            return
+        if state.startswith("volume:"):
+            level = max(0, min(100, int(state.split(":", 1)[1]))) / 100.0
+            self.render((0.0, 0.12 * level, level))
+            return
+        import math
+        phase = 0.5 + 0.5 * math.sin(now * 3.4)
+        patterns = {
+            "wake_word": (0.40, 0.0, 0.82, 0.25 + 0.75 * phase),
+            "listening": (0.0, 0.78, 1.0, 0.30 + 0.70 * phase),
+            "thinking": (1.0, 0.38, 0.0, 0.22 + 0.78 * phase),
+            "speaking": (0.0, 1.0, 0.20, 0.25 + 0.75 * phase),
+            "error": (1.0, 0.0, 0.0, 0.75),
+            "idle": (0.0, 0.0, 0.0, 0.0),
+        }
+        r, g, b, brightness = patterns.get(state, patterns["idle"])
+        self.render((r * brightness, g * brightness, b * brightness))
+
+    def close(self):
+        if self.enabled:
+            for pin in self.pins:
+                try:
+                    lgpio.tx_pwm(self.chip, pin, 0, 0)
+                    lgpio.gpio_write(self.chip, pin, 0 if self.active_high else 1)
+                except Exception:
+                    pass
+
+def current_volume():
+    try:
+        return max(0, min(100, int(VOLUME_FILE.read_text().strip())))
+    except (OSError, ValueError):
+        return 70
+
+def set_volume(direction):
+    controls = subprocess.run(["amixer", "scontrols"], capture_output=True,
+                              text=True, timeout=4).stdout
+    control = next((name for name in ("Master", "PCM", "Speaker")
+                    if "'" + name + "'" in controls), None)
+    if not control:
+        print("[LloydButtons] No Master/PCM/Speaker ALSA mixer control found.", flush=True)
+        return
+    value = max(0, min(100, current_volume() + (5 if direction == "up" else -5)))
+    result = subprocess.run(["amixer", "-q", "sset", control, f"{value}%"],
+                            capture_output=True, text=True, timeout=4)
+    if result.returncode:
+        print("[LloydButtons] Volume error: " + result.stderr.strip(), flush=True)
+        return
+    VOLUME_FILE.write_text(str(value))
+    LED_STATE.write_text(f"volume:{value}")
+    print(f"[LloydButtons] Speaker volume {value}%", flush=True)
+
+def wakeword_active():
+    return subprocess.run(["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+class Assistant:
+    def __init__(self):
+        self.process = None
+
+    def running(self):
+        return self.process is not None and self.process.poll() is None
+
+    def start(self):
+        if not PYTHON.is_file() or not VOICE.is_file():
+            print("[LloydButtons] Voice runtime missing. Install voice support first.", flush=True)
+            return
+        env = os.environ.copy()
+        env["HOME"] = "/var/lib/lloyd"
+        self.process = subprocess.Popen(
+            [str(PYTHON), str(VOICE), "--hardware-once"],
+            cwd=str(APP), env=env, stdout=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT, start_new_session=True)
+        LED_STATE.write_text("listening")
+        print(f"[LloydButtons] Started local assistant (PID {self.process.pid})", flush=True)
+
+    def stop(self):
+        if self.running():
+            try:
+                os.killpg(self.process.pid, signal.SIGTERM)
+                self.process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            print("[LloydButtons] Stopped local assistant", flush=True)
+        self.process = None
+
+    def action(self):
+        # If the always-on wake-word daemon owns the microphone, trigger it
+        # through a local file signal rather than opening a competing stream.
+        if wakeword_active():
+            WAKE_TRIGGER.write_text(str(time.time()))
+            print("[LloydButtons] Sent local wake-word trigger", flush=True)
+            return
+        if self.running():
+            self.stop()
+            LED_STATE.write_text("idle")
+        else:
+            self.start()
 
 def main():
+    DATA.mkdir(parents=True, exist_ok=True)
     chip = lgpio.gpiochip_open(0)
-    stable = {}
-    candidate = {}
-    changed_at = {}
+    assistant = Assistant()
+    animator = LEDAnimator(chip)
+    stable, candidate, changed_at = {}, {}, {}
+    volume_until = 0.0
     try:
         for pin in BUTTONS:
             lgpio.gpio_claim_input(chip, pin, lgpio.SET_PULL_UP)
             stable[pin] = candidate[pin] = 1
             changed_at[pin] = time.monotonic()
-        print("[LloydButtons] Ready: GPIO5 Action, GPIO6 Mute, GPIO13 Volume-, GPIO19 Volume+", flush=True)
+        print("[LloydButtons] Direct controls ready: GPIO5 Action, GPIO6 Mute, GPIO13 Volume-, GPIO19 Volume+", flush=True)
         while True:
             now = time.monotonic()
-            for pin, (name, path, payload) in BUTTONS.items():
+            if assistant.process is not None and assistant.process.poll() is not None:
+                code = assistant.process.returncode
+                assistant.process = None
+                LED_STATE.write_text("error" if code else ("wake_word" if wakeword_active() else "idle"))
+                print(f"[LloydButtons] Assistant finished (exit {code})", flush=True)
+            state = LED_STATE.read_text().strip() if LED_STATE.exists() else "idle"
+            if state.startswith("volume:") and now >= volume_until:
+                LED_STATE.write_text("wake_word" if wakeword_active() else ("listening" if assistant.running() else "idle"))
+                state = LED_STATE.read_text().strip()
+            animator.update(state, now, current_volume())
+            for pin, name in BUTTONS.items():
                 value = lgpio.gpio_read(chip, pin)
                 if value != candidate[pin]:
                     candidate[pin] = value
                     changed_at[pin] = now
-                elif value != stable[pin] and now - changed_at[pin] >= DEBOUNCE_SECONDS:
+                elif value != stable[pin] and now - changed_at[pin] >= DEBOUNCE:
                     stable[pin] = value
                     if value == 0:
-                        print("[LloydButtons] " + name + " pressed", flush=True)
-                        send(path, payload)
-            time.sleep(POLL_INTERVAL)
+                        print(f"[LloydButtons] {name} pressed", flush=True)
+                        if name == "ACTION":
+                            assistant.action()
+                        elif name == "MUTE":
+                            muted = not (MUTED.exists() and MUTED.read_text().strip() == "1")
+                            MUTED.write_text("1" if muted else "0")
+                            print("[LloydButtons] Microphone " + ("muted" if muted else "unmuted"), flush=True)
+                        elif name == "VOLUME_DOWN":
+                            set_volume("down")
+                            volume_until = now + 1.8
+                        elif name == "VOLUME_UP":
+                            set_volume("up")
+                            volume_until = now + 1.8
+            time.sleep(POLL)
     finally:
+        assistant.stop()
+        animator.close()
         lgpio.gpiochip_close(chip)
 
 if __name__ == "__main__":
