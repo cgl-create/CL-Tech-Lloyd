@@ -45,7 +45,7 @@ The current chat loop processes each prompt independently; conversation history 
 
 ## Local web dashboard and network finder
 
-The installer also enables a local dashboard on TCP port 2674. Open `http://<PI-IP>:2674/` for system status, interactive setup, and local text chat. Open `http://<PI-IP>:2674/finder` to scan the hosting device’s local IPv4 `/24` network for other Lloyd instances and load a selected dashboard in an iframe. The finder scan is performed by the Lloyd server; a standalone HTML file cannot freely scan LAN devices because browsers restrict cross-origin network probing. The finder page is available as `web/finder.html` and is served by Lloyd.
+The installer also enables a local dashboard on TCP port 2674. Open `http://<PI-IP>:2674/` for system status, interactive setup, and local text chat. Open `http://<PI-IP>:2674/my-device.html` to scan the hosting device’s local IPv4 `/24` network for other Lloyd instances and load a selected dashboard in an iframe. The finder scan is performed by the Lloyd server; a standalone HTML file cannot freely scan LAN devices because browsers restrict cross-origin network probing. The finder page is available as `web/finder.html` and is served by Lloyd.
 
 The dashboard is intended only for a trusted private LAN. **It currently has no login or TLS**, and anyone on that LAN who can reach port 2674 can change settings and submit prompts. Do not expose port 2674 to the public internet or forward it from your router.
 
