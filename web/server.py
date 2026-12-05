@@ -152,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                 DATA.mkdir(parents=True, exist_ok=True)
                 tmp = CONFIG.with_suffix(".tmp")
                 tmp.write_text("".join(f"{k}={cfg[k]}\n" for k in ("name", "threads", "context", "max_tokens")))
+                os.chmod(tmp, 0o664)
                 os.replace(tmp, CONFIG)
                 return self.send_json({"saved": True, "config": cfg})
             except OSError as exc:
