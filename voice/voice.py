@@ -13,7 +13,7 @@ from pathlib import Path
 MODEL = Path("/var/lib/lloyd/models/lloyd-model.gguf")
 VOSK_MODEL = Path("/var/lib/lloyd/models/vosk-model-small-en-us-0.15")
 LLAMA = "/usr/local/bin/llama-cli"
-CONFIG = Path.home() / ".config/lloyd/lloyd.conf"
+CONFIG = Path(__import__("os").environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "lloyd/lloyd.conf"
 
 
 def settings():
@@ -37,7 +37,7 @@ def speak(text: str):
     subprocess.run(["espeak-ng", "-s", "145", text], check=False)
 
 
-def listen_once(vosk, sd):
+def listen_once(vosk_model, sd):
     audio_queue = queue.Queue()
     finished = threading.Event()
 
@@ -46,7 +46,7 @@ def listen_once(vosk, sd):
             print(f"Audio input: {status}", file=sys.stderr)
         audio_queue.put(bytes(indata))
 
-    recognizer = vosk.KaldiRecognizer(vosk.Model(str(VOSK_MODEL)), 16000)
+    recognizer = vosk.KaldiRecognizer(vosk_model, 16000)
     print("Listening. Press Enter when you have finished speaking.")
     with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16",
                            channels=1, callback=callback):
@@ -113,13 +113,14 @@ def main():
         )
 
     cfg = settings()
+    vosk_model = vosk.Model(str(VOSK_MODEL))
     print(f"{cfg['name']} | CGL+ Lloyd | OFFLINE VOICE")
     print("Press Enter to start listening; press Enter again to finish.")
     print("Say 'exit' or press Ctrl+C to quit.")
     while True:
         input("\nPress Enter to talk...")
         try:
-            transcript = listen_once(vosk, sd)
+            transcript = listen_once(vosk_model, sd)
             if not transcript:
                 print("I didn't catch that. Try again.")
                 continue
