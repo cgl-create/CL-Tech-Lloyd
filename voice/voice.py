@@ -336,7 +336,7 @@ def main():
                     led.set("idle")
                     continue
                 print(f"You: {prompt}")
-                publish_status("thinking", text=prompt)
+                publish_status("thinking", text=prompt, answer="")
                 if prompt.lower() in {"exit", "quit", "stop"}:
                     speak("Wake word mode stopped.")
                     break
