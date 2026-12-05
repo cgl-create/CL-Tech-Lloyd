@@ -29,6 +29,7 @@ BUTTON_RELEASED = DATA / "button-released"
 BUTTON_TRIGGER = DATA / "button-trigger"
 LED_STATE = DATA / "led-state"
 VOLUME_FILE = DATA / "speaker-volume"
+VOICE_STATUS = DATA / "voice-status.json"
 
 def current_volume():
     try:
@@ -195,6 +196,13 @@ class Handler(BaseHTTPRequestHandler):
                 ["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             ).returncode == 0
+            try:
+                published = json.loads(VOICE_STATUS.read_text())
+                for key in ("text", "answer", "error"):
+                    if published.get(key):
+                        snapshot[key] = published[key]
+            except (OSError, json.JSONDecodeError):
+                pass
             if wake_active and physical_state in ("wake_word", "listening", "thinking", "speaking", "error", "idle"):
                 snapshot["state"] = physical_state
             snapshot["action_held"] = BUTTON_HELD.exists()
@@ -277,6 +285,13 @@ class Handler(BaseHTTPRequestHandler):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             ).returncode == 0
             if wake_active:
+                try:
+                    physical_state = LED_STATE.read_text().strip()
+                except OSError:
+                    physical_state = "idle"
+                if physical_state in ("listening", "thinking", "speaking"):
+                    BUTTON_HELD.unlink(missing_ok=True)
+                    return self.send_json({"state": physical_state, "busy": True}, 409)
                 BUTTON_TRIGGER.write_text(str(__import__("time").time()))
                 return self.send_json({"state": "listening", "triggered": True})
             threading.Thread(target=voice_worker, daemon=True).start()
