@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""CGL+ Lloyd LAN dashboard and discovery service. Python standard library only."""
+import concurrent.futures
+import ipaddress
+import json
+import os
+import socket
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path("/opt/lloyd/web")
+DATA = Path("/var/lib/lloyd")
+CONFIG = DATA / "lloyd.conf"
+MODEL = DATA / "models/lloyd-model.gguf"
+LLAMA = "/usr/local/bin/llama-cli"
+PORT = 2674
+LOCK = threading.Lock()
+
+def read_config():
+    values = {"name": "Lloyd", "threads": "3", "context": "512", "max_tokens": "160"}
+    for path in (Path("/etc/lloyd/lloyd.conf"), CONFIG):
+        try:
+            for line in path.read_text().splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    if k in values:
+                        values[k] = v.strip()
+        except OSError:
+            pass
+    return values
+
+def status():
+    cfg = read_config()
+    try:
+        mem = next(x.split(":", 1)[1].strip() for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
+    except Exception:
+        mem = "Unknown"
+    return {"name": cfg["name"], "model": MODEL.is_file(), "runtime": os.access(LLAMA, os.X_OK), "memory_available": mem, "port": PORT}
+
+def local_network():
+    # Determine the LAN-facing IPv4 address without sending traffic.
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))
+        local_ip = s.getsockname()[0]
+    finally:
+        s.close()
+    ip = ipaddress.ip_address(local_ip)
+    if ip.is_loopback or ip.is_link_local:
+        raise RuntimeError("Could not determine a LAN IPv4 address.")
+    # Most home LANs use /24. Restrict discovery to this local /24.
+    return ipaddress.ip_network(f"{local_ip}/24", strict=False)
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LloydLAN/1.0"
+
+    def log_message(self, fmt, *args):
+        print("[LloydWeb] " + fmt % args)
+
+    def send_json(self, data, code=200):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file(self, name, content_type):
+        path = ROOT / name
+        try:
+            body = path.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self):
+        length = min(int(self.headers.get("Content-Length", "0")), 8192)
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            return self.send_file("dashboard.html", "text/html; charset=utf-8")
+        if path == "/finder":
+            return self.send_file("finder.html", "text/html; charset=utf-8")
+        if path == "/api/health":
+            return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
+        if path == "/api/status":
+            return self.send_json(status())
+        if path == "/api/config":
+            return self.send_json(read_config())
+        if path == "/api/discover":
+            try:
+                network = local_network()
+                hosts = [str(x) for x in network.hosts() if str(x) != self.server.local_ip]
+                found = []
+                def probe(host):
+                    try:
+                        with socket.create_connection((host, PORT), timeout=0.22) as conn:
+                            req = f"GET /api/health HTTP/1.0\r\nHost: {host}\r\n\r\n".encode()
+                            conn.sendall(req)
+                            data = conn.recv(2048).decode("utf-8", "ignore")
+                            if "CGL+ Lloyd" in data and '"ok": true' in data:
+                                return {"ip": host, "url": f"http://{host}:{PORT}"}
+                    except OSError:
+                        return None
+                with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+                    for item in pool.map(probe, hosts):
+                        if item:
+                            found.append(item)
+                return self.send_json({"network": str(network), "devices": found})
+            except Exception as exc:
+                return self.send_json({"error": str(exc), "devices": []}, 500)
+        self.send_error(404)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        try:
+            data = self.read_body()
+        except Exception:
+            return self.send_json({"error": "Invalid JSON request."}, 400)
+        if path == "/api/config":
+            allowed = {"name", "threads", "context", "max_tokens"}
+            cfg = read_config()
+            for key in allowed:
+                if key in data:
+                    value = str(data[key]).strip()
+                    if key == "name":
+                        if not value or len(value) > 32 or any(c in value for c in "\r\n"):
+                            return self.send_json({"error": "Assistant name must be 1–32 characters."}, 400)
+                    else:
+                        try:
+                            n = int(value)
+                        except ValueError:
+                            return self.send_json({"error": f"{key} must be a number."}, 400)
+                        limits = {"threads": (1, 4), "context": (256, 2048), "max_tokens": (32, 512)}
+                        lo, hi = limits[key]
+                        if not lo <= n <= hi:
+                            return self.send_json({"error": f"{key} must be between {lo} and {hi}."}, 400)
+                    cfg[key] = value
+            try:
+                DATA.mkdir(parents=True, exist_ok=True)
+                tmp = CONFIG.with_suffix(".tmp")
+                tmp.write_text("".join(f"{k}={cfg[k]}\n" for k in ("name", "threads", "context", "max_tokens")))
+                os.replace(tmp, CONFIG)
+                return self.send_json({"saved": True, "config": cfg})
+            except OSError as exc:
+                return self.send_json({"error": str(exc)}, 500)
+        if path == "/api/chat":
+            prompt = str(data.get("prompt", "")).strip()
+            if not prompt or len(prompt) > 1200:
+                return self.send_json({"error": "Enter a prompt of 1–1200 characters."}, 400)
+            if not MODEL.is_file() or not os.path.isfile(LLAMA):
+                return self.send_json({"error": "The model or llama.cpp runtime is missing."}, 503)
+            cfg = read_config()
+            system = f"You are {cfg['name']}, a capable and concise offline assistant. Answer directly. Attempt basic arithmetic and show working when useful. Explain technical topics accurately in simple language. Admit uncertainty; never invent facts or claim internet access."
+            command = [LLAMA, "-m", str(MODEL), "-p", f"<|im_start|>system\n{system}\n<|im_end|>\n<|im_start|>user\n{prompt}\n<|im_end|>\n<|im_start|>assistant\n", "-n", cfg["max_tokens"], "-c", cfg["context"], "-t", cfg["threads"], "--temp", "0.5", "--no-display-prompt"]
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+                answer = result.stdout.strip()
+                if result.returncode != 0 and not answer:
+                    return self.send_json({"error": result.stderr[-1200:] or "Inference failed."}, 500)
+                return self.send_json({"answer": answer or "No response was generated."})
+            except subprocess.TimeoutExpired:
+                return self.send_json({"error": "Lloyd took too long. Try a shorter prompt."}, 504)
+        self.send_error(404)
+
+def main():
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.0.2.1", 9))
+        server.local_ip = s.getsockname()[0]
+        s.close()
+    except OSError:
+        server.local_ip = "127.0.0.1"
+    print(f"CGL+ Lloyd dashboard listening on 0.0.0.0:{PORT}")
+    server.serve_forever()
+
+if __name__ == "__main__":
+    main()
