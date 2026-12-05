@@ -14,6 +14,7 @@ DATA = Path("/var/lib/lloyd")
 MUTED = DATA / "mic-muted"
 VOLUME_FILE = DATA / "speaker-volume"
 LED_STATE = DATA / "led-state"
+VOLUME_DISPLAY = DATA / "volume-display"
 WAKE_TRIGGER = DATA / "button-trigger"
 LED_CONFIG = Path("/etc/lloyd/led.conf")
 BUTTONS = {5: "ACTION", 6: "MUTE", 13: "VOLUME_DOWN", 19: "VOLUME_UP"}
@@ -77,10 +78,17 @@ class LEDAnimator:
             pulse = 0.48 + 0.22 * (0.5 + 0.5 * __import__("math").sin(now * 3.2))
             self.render((0.62 * pulse, 0.0, 1.0 * pulse))
             return
-        if state.startswith("volume:"):
-            level = max(0, min(100, int(state.split(":", 1)[1]))) / 100.0
-            self.render((0.0, 0.12 * level, level))
-            return
+        # Brief blue volume meter overlays the current animation without
+        # changing the underlying assistant state.
+        try:
+            stamp, shown = VOLUME_DISPLAY.read_text().split(":", 1)
+            if now - float(stamp) < 1.8:
+                level = max(0, min(100, int(shown))) / 100.0
+                self.render((0.0, 0.0, level))
+                return
+            VOLUME_DISPLAY.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
         import math
         phase = 0.5 + 0.5 * math.sin(now * 3.4)
         patterns = {
@@ -124,7 +132,7 @@ def set_volume(direction):
         print("[LloydButtons] Volume error: " + result.stderr.strip(), flush=True)
         return
     VOLUME_FILE.write_text(str(value))
-    LED_STATE.write_text(f"volume:{value}")
+    VOLUME_DISPLAY.write_text(f"{time.monotonic()}:{value}")
     print(f"[LloydButtons] Speaker volume {value}%", flush=True)
 
 def wakeword_active():
@@ -182,7 +190,6 @@ def main():
     assistant = Assistant()
     animator = LEDAnimator(chip)
     stable, candidate, changed_at = {}, {}, {}
-    volume_until = 0.0
     try:
         for pin in BUTTONS:
             lgpio.gpio_claim_input(chip, pin, lgpio.SET_PULL_UP)
@@ -197,9 +204,6 @@ def main():
                 LED_STATE.write_text("error" if code else ("wake_word" if wakeword_active() else "idle"))
                 print(f"[LloydButtons] Assistant finished (exit {code})", flush=True)
             state = LED_STATE.read_text().strip() if LED_STATE.exists() else "idle"
-            if state.startswith("volume:") and now >= volume_until:
-                LED_STATE.write_text("wake_word" if wakeword_active() else ("listening" if assistant.running() else "idle"))
-                state = LED_STATE.read_text().strip()
             animator.update(state, now, current_volume())
             for pin, name in BUTTONS.items():
                 value = lgpio.gpio_read(chip, pin)
@@ -218,10 +222,8 @@ def main():
                             print("[LloydButtons] Microphone " + ("muted" if muted else "unmuted"), flush=True)
                         elif name == "VOLUME_DOWN":
                             set_volume("down")
-                            volume_until = now + 1.8
                         elif name == "VOLUME_UP":
                             set_volume("up")
-                            volume_until = now + 1.8
             time.sleep(POLL)
     finally:
         assistant.stop()
