@@ -21,6 +21,22 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) /
 LED_CONFIG = Path("/etc/lloyd/led.conf")
 BUTTON_HELD = Path("/var/lib/lloyd/button-held")
 BUTTON_RELEASED = Path("/var/lib/lloyd/button-released")
+VOICE_STATUS = Path("/var/lib/lloyd/voice-status.json")
+
+
+def publish_status(state: str, **fields):
+    try:
+        VOICE_STATUS.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            current = json.loads(VOICE_STATUS.read_text())
+        except (OSError, json.JSONDecodeError):
+            current = {}
+        current.update({"state": state, **fields, "updated_at": time.time()})
+        temp = VOICE_STATUS.with_suffix(".tmp")
+        temp.write_text(json.dumps(current, ensure_ascii=False))
+        temp.replace(VOICE_STATUS)
+    except OSError as exc:
+        print(f"Could not publish dashboard status: {exc}", file=sys.stderr)
 
 
 def read_kv(path: Path) -> dict:
@@ -58,6 +74,7 @@ class StatusLED:
             self.STATE_FILE.write_text(state)
         except OSError as exc:
             print(f"Could not publish LED state: {exc}", file=sys.stderr)
+        publish_status(state)
 
     def close(self):
         pass
@@ -85,7 +102,7 @@ def ask_lloyd(prompt: str, cfg: dict) -> str:
         LLAMA, "-m", str(MODEL), "-p", full_prompt,
         "-n", cfg["max_tokens"], "-c", cfg["context"],
         "-t", cfg["threads"], "--temp", "0.4",
-        "--no-display-prompt", "--simple-io", "-no-cnv",
+        "--no-display-prompt", "--simple-io", "--single-turn",
     ]
     result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode != 0:
@@ -299,9 +316,11 @@ def main():
                 return 2
             print(f"You: {prompt}")
             led.set("thinking")
+            publish_status("thinking", text=prompt)
             print("VOICE_STATE:thinking", flush=True)
             answer = ask_lloyd(prompt, cfg)
             led.set("speaking")
+            publish_status("speaking", text=prompt, answer=answer)
             print("VOICE_STATE:speaking", flush=True)
             speak(answer)
             print(json.dumps({"text": prompt, "answer": answer}, ensure_ascii=False))
@@ -317,12 +336,14 @@ def main():
                     led.set("idle")
                     continue
                 print(f"You: {prompt}")
+                publish_status("thinking", text=prompt)
                 if prompt.lower() in {"exit", "quit", "stop"}:
                     speak("Wake word mode stopped.")
                     break
                 led.set("thinking")
                 print("Lloyd is thinking...")
                 answer = ask_lloyd(prompt, cfg)
+                publish_status("speaking", text=prompt, answer=answer)
                 print(f"Lloyd: {answer}")
                 led.set("speaking")
                 speak(answer)
