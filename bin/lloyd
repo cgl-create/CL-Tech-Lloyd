@@ -8,6 +8,9 @@ LLAMA="/usr/local/bin/llama-cli"
 
 CONFIG="$SYSTEM_CONFIG"
 [[ -f "$USER_CONFIG" ]] && CONFIG="$USER_CONFIG"
+# Web dashboard settings are shared by the local LAN service and terminal client.
+WEB_CONFIG="/var/lib/lloyd/lloyd.conf"
+[[ -f "$WEB_CONFIG" ]] && CONFIG="$WEB_CONFIG"
 
 read_config() {
   local key="$1"
