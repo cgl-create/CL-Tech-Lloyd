@@ -45,6 +45,10 @@ systemctl enable --now lloyd-web.service
 systemctl restart lloyd-web.service
 systemctl enable --now lloyd-buttons.service
 systemctl restart lloyd-buttons.service
+# Reload the optional wake-word daemon so it picks up the updated voice code.
+if systemctl is-active --quiet lloyd-wakeword.service; then
+  systemctl restart lloyd-wakeword.service
+fi
 
 echo "[4/4] Checking service..."
 systemctl --no-pager --full status lloyd-web.service || true
