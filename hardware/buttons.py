@@ -175,8 +175,12 @@ class Assistant:
         # If the always-on wake-word daemon owns the microphone, trigger it
         # through a local file signal rather than opening a competing stream.
         if wakeword_active():
-            WAKE_TRIGGER.write_text(str(time.time()))
-            print("[LloydButtons] Sent local wake-word trigger", flush=True)
+            state = LED_STATE.read_text().strip() if LED_STATE.exists() else "wake_word"
+            if state == "wake_word":
+                WAKE_TRIGGER.write_text(str(time.time()))
+                print("[LloydButtons] Sent local wake-word trigger", flush=True)
+            else:
+                print(f"[LloydButtons] Wake-word assistant is already {state}; ignoring extra Action press.", flush=True)
             return
         if self.running():
             self.stop()
