@@ -23,6 +23,7 @@ VOICE_STATE = {"state": "idle", "text": "", "answer": "", "error": ""}
 VOICE_PROCESS = None
 VOICE_MUTED = False
 VOICE_VOLUME = 70
+REPEAT_PROCESS = None
 
 def voice_worker():
     global VOICE_PROCESS
@@ -186,6 +187,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/voice/repeat":
+            global REPEAT_PROCESS
+            if data.get("action") == "stop":
+                if REPEAT_PROCESS and REPEAT_PROCESS.poll() is None:
+                    REPEAT_PROCESS.terminate()
+                return self.send_json({"stopped": True})
+            answer = VOICE_STATE.get("answer", "")
+            if not answer:
+                return self.send_json({"error": "There is no previous Lloyd reply to repeat."}, 409)
+            try:
+                if REPEAT_PROCESS and REPEAT_PROCESS.poll() is None:
+                    REPEAT_PROCESS.terminate()
+                REPEAT_PROCESS = subprocess.Popen(["espeak-ng", "-s", "145", answer])
+                return self.send_json({"speaking": True})
+            except FileNotFoundError:
+                return self.send_json({"error": "eSpeak NG is not installed on the Raspberry Pi."}, 503)
         if path == "/api/voice/action":
             global VOICE_PROCESS
             with VOICE_LOCK:
