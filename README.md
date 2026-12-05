@@ -82,7 +82,7 @@ Voice support is optional. Install it once:
 sudo bash /opt/lloyd/voice/install-voice.sh
 ```
 
-The voice stack uses Vosk small English speech recognition, eSpeak NG speech output, PortAudio/sounddevice microphone capture, and the local llama.cpp model. The dashboard also supports local browser microphone capture: it sends mono 16 kHz PCM to `/api/transcribe`, where Vosk runs on the Pi. Its **Action** button starts/stops capture; **Mute** and **Volume − / +** control browser speech output. Browser microphone access requires a secure context and permission. Recognition is local; playback uses the browser's speech engine.
+The voice stack uses Vosk small English speech recognition, eSpeak NG speech output, PortAudio/sounddevice microphone capture, and the local llama.cpp model. The dashboard uses the USB microphone attached to the Raspberry Pi itself. The browser sends only control commands; the Pi captures audio with Vosk, runs inference locally, and speaks through its configured ALSA output. The Action button starts/cancels a listening task. Mute and Volume − / + control the Pi's ALSA mixer. The web service needs access to the Linux `audio` group and `alsa-utils` installed.
 
 - `lloyd voice` starts push-to-talk mode.
 - `lloyd wake` enables the persistent local wake-word service.
