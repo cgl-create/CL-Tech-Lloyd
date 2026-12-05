@@ -1,0 +1,22 @@
+[Unit]
+Description=CGL+ Lloyd physical GPIO buttons
+After=lloyd-web.service
+Requires=lloyd-web.service
+
+[Service]
+Type=simple
+User=lloyd
+Group=lloyd
+SupplementaryGroups=gpio
+WorkingDirectory=/opt/lloyd
+ExecStart=/usr/bin/python3 /opt/lloyd/hardware/buttons.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lloyd
+
+[Install]
+WantedBy=multi-user.target
