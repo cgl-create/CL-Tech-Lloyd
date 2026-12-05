@@ -48,7 +48,8 @@ class StatusLED:
     """Optional common-cathode/anode RGB LED. Disabled until /etc/lloyd/led.conf enables it."""
     COLORS = {
         "idle": (0.0, 0.0, 0.0),
-        "listening": (0.0, 0.0, 1.0),
+        "wake_word": (0.55, 0.0, 1.0),
+        "listening": (0.0, 0.75, 1.0),
         "thinking": (1.0, 0.45, 0.0),
         "speaking": (0.0, 1.0, 0.0),
         "error": (1.0, 0.0, 0.0),
@@ -149,11 +150,10 @@ def wake_detect(vosk, sd, led):
     recognizer = vosk.KaldiRecognizer(vosk, 16000)
     audio_queue = queue.Queue(maxsize=40)
     print("Wake-word mode active. Say: Hey Lloyd")
-    led.set("idle")
+    led.set("wake_word")
     with make_audio_stream(sd, audio_queue):
         while True:
             data = audio_queue.get()
-            led.set("listening")
             if recognizer.AcceptWaveform(data):
                 phrase = json.loads(recognizer.Result()).get("text", "").lower()
             else:
