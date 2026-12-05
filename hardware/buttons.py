@@ -176,7 +176,7 @@ class Assistant:
         # through a local file signal rather than opening a competing stream.
         if wakeword_active():
             state = LED_STATE.read_text().strip() if LED_STATE.exists() else "wake_word"
-            if state == "wake_word":
+            if state in ("wake_word", "idle"):
                 WAKE_TRIGGER.write_text(str(time.time()))
                 print("[LloydButtons] Sent local wake-word trigger", flush=True)
             else:
