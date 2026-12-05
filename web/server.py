@@ -203,12 +203,12 @@ class Handler(BaseHTTPRequestHandler):
                         snapshot[key] = published[key]
             except (OSError, json.JSONDecodeError):
                 pass
-            if wake_active and physical_state in ("wake_word", "listening", "thinking", "speaking", "error", "idle"):
+            if physical_state in ("wake_word", "listening", "thinking", "speaking", "error"):
                 snapshot["state"] = physical_state
             snapshot["action_held"] = BUTTON_HELD.exists()
             snapshot["muted"] = current_muted()
             snapshot["volume"] = current_volume()
-            snapshot["source"] = "physical-button" if wake_active and (BUTTON_HELD.exists() or physical_state != "idle") else "dashboard"
+            snapshot["source"] = "physical-button" if (wake_active or physical_state != "idle") else "dashboard"
             return self.send_json(snapshot)
         if path == "/api/health":
             return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
