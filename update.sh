@@ -28,6 +28,11 @@ if [[ -d "$TMP/src/voice" ]]; then
   cp -a "$TMP/src/voice/." "$APP_DIR/voice/"
   chown -R root:root "$APP_DIR/voice"
 fi
+if [[ -d "$TMP/src/hardware" ]]; then
+  install -d -o root -g root "$APP_DIR/hardware"
+  cp -a "$TMP/src/hardware/." "$APP_DIR/hardware/"
+  chown -R root:root "$APP_DIR/hardware"
+fi
 
 echo "[3/4] Installing dashboard and optional wake-word services..."
 install -m 0644 "$TMP/src/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service
