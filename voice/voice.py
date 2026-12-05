@@ -35,6 +35,7 @@ def read_kv(path: Path) -> dict:
 
 def settings():
     values = read_kv(CONFIG)
+    values.update(read_kv(Path("/var/lib/lloyd/lloyd.conf")))
     return {
         "name": values.get("name", "Lloyd"),
         "threads": values.get("threads", "3"),
