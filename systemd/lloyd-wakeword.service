@@ -1,0 +1,23 @@
+[Unit]
+Description=CGL+ Lloyd offline Hey Lloyd wake-word listener
+After=network.target sound.target
+Wants=sound.target
+
+[Service]
+Type=simple
+User=lloyd
+Group=lloyd
+SupplementaryGroups=audio gpio
+WorkingDirectory=/opt/lloyd
+Environment=HOME=/var/lib/lloyd
+ExecStart=/opt/lloyd/voice-venv/bin/python /opt/lloyd/voice/voice.py --wake-word
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lloyd
+
+[Install]
+WantedBy=multi-user.target
