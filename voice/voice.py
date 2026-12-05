@@ -45,46 +45,20 @@ def settings():
 
 
 class StatusLED:
-    """Optional common-cathode/anode RGB LED. Disabled until /etc/lloyd/led.conf enables it."""
-    COLORS = {
-        "idle": (0.0, 0.0, 0.0),
-        "wake_word": (0.55, 0.0, 1.0),
-        "listening": (0.0, 0.75, 1.0),
-        "thinking": (1.0, 0.45, 0.0),
-        "speaking": (0.0, 1.0, 0.0),
-        "error": (1.0, 0.0, 0.0),
-    }
+    """Publish assistant state for the GPIO controller, which owns the LED pins."""
+    STATE_FILE = Path("/var/lib/lloyd/led-state")
 
     def __init__(self):
         self.led = None
-        cfg = read_kv(LED_CONFIG)
-        if cfg.get("enabled", "false").lower() != "true":
-            return
-        try:
-            from gpiozero import RGBLED
-            common = cfg.get("common", "cathode").lower()
-            if common not in ("cathode", "anode"):
-                raise ValueError("LED common must be cathode or anode")
-            self.led = RGBLED(
-                red=int(cfg.get("red_gpio", "17")),
-                green=int(cfg.get("green_gpio", "27")),
-                blue=int(cfg.get("blue_gpio", "22")),
-                active_high=(common == "cathode"),
-            )
-        except Exception as exc:
-            print(f"RGB LED unavailable: {exc}", file=sys.stderr)
 
     def set(self, state: str):
-        if self.led:
-            try:
-                self.led.color = self.COLORS.get(state, self.COLORS["idle"])
-            except Exception as exc:
-                print(f"RGB LED update failed: {exc}", file=sys.stderr)
+        try:
+            self.STATE_FILE.write_text(state)
+        except OSError as exc:
+            print(f"Could not publish LED state: {exc}", file=sys.stderr)
 
     def close(self):
-        if self.led:
-            self.led.off()
-            self.led.close()
+        pass
 
 
 def speak(text: str):
@@ -153,7 +127,17 @@ def wake_detect(vosk, sd, led):
     led.set("wake_word")
     with make_audio_stream(sd, audio_queue):
         while True:
-            data = audio_queue.get()
+            if Path("/var/lib/lloyd/button-trigger").exists():
+                try:
+                    Path("/var/lib/lloyd/button-trigger").unlink()
+                except OSError:
+                    pass
+                print("Physical Action button triggered wake-word assistant.", flush=True)
+                return
+            try:
+                data = audio_queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
             if recognizer.AcceptWaveform(data):
                 phrase = json.loads(recognizer.Result()).get("text", "").lower()
             else:
@@ -287,7 +271,7 @@ def main():
     parser = argparse.ArgumentParser(description="CGL+ Lloyd offline voice interface")
     parser.add_argument("--once", action="store_true", help="use push-to-talk once")
     parser.add_argument("--wake-word", action="store_true", help="always listen locally for Hey Lloyd")
-    parser.add_argument("--dashboard-once", action="store_true", help="listen once on the Pi USB microphone, answer, and speak")
+    parser.add_argument("--dashboard-once", "--hardware-once", dest="hardware_once", action="store_true", help="listen once on the Pi USB microphone, answer, and speak")
     args = parser.parse_args()
     sd, vosk = check_requirements()
     cfg = settings()
@@ -295,7 +279,7 @@ def main():
     led = StatusLED()
     print(f"{cfg['name']} | CGL+ Lloyd | OFFLINE VOICE")
     try:
-        if args.dashboard_once:
+        if args.hardware_once:
             print("VOICE_STATE:listening", flush=True)
             prompt = capture_usb_request(model, sd, led)
             if not prompt:
