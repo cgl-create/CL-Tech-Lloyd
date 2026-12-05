@@ -154,8 +154,8 @@ class Assistant:
         env["HOME"] = "/var/lib/lloyd"
         self.process = subprocess.Popen(
             [str(PYTHON), str(VOICE), "--hardware-once"],
-            cwd=str(APP), env=env, stdout=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT, start_new_session=True)
+            cwd=str(APP), env=env, stdout=None,
+            stderr=None, start_new_session=True)
         LED_STATE.write_text("listening")
         print(f"[LloydButtons] Started local assistant (PID {self.process.pid})", flush=True)
 
@@ -175,12 +175,10 @@ class Assistant:
         # If the always-on wake-word daemon owns the microphone, trigger it
         # through a local file signal rather than opening a competing stream.
         if wakeword_active():
-            state = LED_STATE.read_text().strip() if LED_STATE.exists() else "wake_word"
-            if state in ("wake_word", "idle"):
-                WAKE_TRIGGER.write_text(str(time.time()))
-                print("[LloydButtons] Sent local wake-word trigger", flush=True)
-            else:
-                print(f"[LloydButtons] Wake-word assistant is already {state}; ignoring extra Action press.", flush=True)
+            # Always send the hardware request. The wake-word process consumes
+            # it only while waiting for a new request; voice.py expires old taps.
+            WAKE_TRIGGER.write_text(str(time.time()))
+            print("[LloydButtons] Action request sent to the local wake-word service", flush=True)
             return
         if self.running():
             self.stop()
