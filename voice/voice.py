@@ -19,6 +19,8 @@ VOSK_MODEL = Path("/var/lib/lloyd/models/vosk-model-small-en-us-0.15")
 LLAMA = "/usr/local/bin/llama-cli"
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "lloyd/lloyd.conf"
 LED_CONFIG = Path("/etc/lloyd/led.conf")
+BUTTON_HELD = Path("/var/lib/lloyd/button-held")
+BUTTON_RELEASED = Path("/var/lib/lloyd/button-released")
 
 
 def read_kv(path: Path) -> dict:
@@ -121,7 +123,7 @@ def rms_int16(data: bytes) -> float:
 
 def wake_detect(vosk, sd, led):
     """Wait continuously for 'Hey Lloyd'. Returns after the phrase is recognized."""
-    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+    recognizer = __import__("vosk").KaldiRecognizer(vosk, 16000)
     audio_queue = queue.Queue(maxsize=40)
     print("Wake-word mode active. Say: Hey Lloyd")
     led.set("wake_word")
@@ -134,8 +136,8 @@ def wake_detect(vosk, sd, led):
                     trigger.unlink(missing_ok=True)
                     # Ignore taps made while Lloyd was busy if they are stale.
                     if 0 <= time.time() - requested_at <= 5:
-                        print("Physical Action button triggered wake-word assistant.", flush=True)
-                        return
+                        print("Physical Action button started push-to-talk.", flush=True)
+                        return True
                 except (OSError, ValueError):
                     trigger.unlink(missing_ok=True)
             try:
@@ -151,12 +153,12 @@ def wake_detect(vosk, sd, led):
             if re.search(r"\bhey\s+(lloyd|loyd|lord)\b", normalized):
                 led.set("speaking")
                 print("Wake word detected.")
-                return
+                return False
 
 
-def capture_command(vosk, sd, led) -> str:
-    """Capture one utterance, ending after silence or a 12-second limit."""
-    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+def capture_command(vosk, sd, led, push_to_talk=False) -> str:
+    """Capture until release for physical push-to-talk, or silence for wake-word requests."""
+    recognizer = __import__("vosk").KaldiRecognizer(vosk, 16000)
     audio_queue = queue.Queue(maxsize=40)
     started = time.monotonic()
     last_voice = started
@@ -165,11 +167,13 @@ def capture_command(vosk, sd, led) -> str:
     print("Listening for your request...")
     led.set("listening")
     with make_audio_stream(sd, audio_queue):
-        while time.monotonic() - started < 12:
+        while time.monotonic() - started < (120 if push_to_talk else 12):
+            if push_to_talk and (BUTTON_RELEASED.exists() or not BUTTON_HELD.exists()):
+                break
             try:
-                data = audio_queue.get(timeout=0.5)
+                data = audio_queue.get(timeout=0.2)
             except queue.Empty:
-                if heard_speech and time.monotonic() - last_voice > 1.4:
+                if not push_to_talk and heard_speech and time.monotonic() - last_voice > 1.4:
                     break
                 continue
             if rms_int16(data) > 260:
@@ -185,6 +189,8 @@ def capture_command(vosk, sd, led) -> str:
                     heard_speech = True
                     last_voice = time.monotonic()
     tail = json.loads(recognizer.FinalResult()).get("text", "").strip()
+    if push_to_talk:
+        BUTTON_RELEASED.unlink(missing_ok=True)
     return (final_text + " " + tail).strip()
 
 
@@ -209,9 +215,9 @@ def select_usb_microphone(sd):
 
 
 def capture_usb_request(vosk, sd, led) -> str:
-    """Capture one request from the Pi-attached USB microphone, stopping after silence."""
+    """Capture from the Pi USB microphone until the Action button is released."""
     device = select_usb_microphone(sd)
-    recognizer = vosk.KaldiRecognizer(vosk, 16000)
+    recognizer = __import__("vosk").KaldiRecognizer(vosk, 16000)
     audio_queue = queue.Queue(maxsize=40)
     started = time.monotonic()
     last_voice = started
@@ -230,12 +236,12 @@ def capture_usb_request(vosk, sd, led) -> str:
 
     with sd.RawInputStream(device=device, samplerate=16000, blocksize=4000,
                            dtype="int16", channels=1, callback=callback):
-        while time.monotonic() - started < 15:
+        while time.monotonic() - started < 120:
+            if BUTTON_RELEASED.exists() or not BUTTON_HELD.exists():
+                break
             try:
-                data = audio_queue.get(timeout=0.5)
+                data = audio_queue.get(timeout=0.2)
             except queue.Empty:
-                if heard and time.monotonic() - last_voice > 1.5:
-                    break
                 continue
             if rms_int16(data) > 260:
                 heard = True
@@ -250,6 +256,7 @@ def capture_usb_request(vosk, sd, led) -> str:
                     heard = True
                     last_voice = time.monotonic()
     tail = json.loads(recognizer.FinalResult()).get("text", "").strip()
+    BUTTON_RELEASED.unlink(missing_ok=True)
     return (final_text + " " + tail).strip()
 
 
@@ -301,9 +308,10 @@ def main():
             led.set("idle")
         elif args.wake_word:
             while True:
-                wake_detect(model, sd, led)
-                speak("I'm listening.")
-                prompt = capture_command(model, sd, led)
+                physical_push_to_talk = wake_detect(model, sd, led)
+                if not physical_push_to_talk:
+                    speak("I'm listening.")
+                prompt = capture_command(model, sd, led, push_to_talk=physical_push_to_talk)
                 if not prompt:
                     speak("I didn't catch that. Say Hey Lloyd to try again.")
                     led.set("idle")
