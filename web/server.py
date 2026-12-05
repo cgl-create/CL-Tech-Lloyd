@@ -89,6 +89,8 @@ def voice_worker():
         with VOICE_LOCK:
             VOICE_STATE.update({"state": "error", "error": str(exc)})
     finally:
+        BUTTON_HELD.unlink(missing_ok=True)
+        BUTTON_RELEASED.unlink(missing_ok=True)
         with VOICE_LOCK:
             VOICE_PROCESS = None
 
