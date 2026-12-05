@@ -127,13 +127,17 @@ def wake_detect(vosk, sd, led):
     led.set("wake_word")
     with make_audio_stream(sd, audio_queue):
         while True:
-            if Path("/var/lib/lloyd/button-trigger").exists():
+            trigger = Path("/var/lib/lloyd/button-trigger")
+            if trigger.exists():
                 try:
-                    Path("/var/lib/lloyd/button-trigger").unlink()
-                except OSError:
-                    pass
-                print("Physical Action button triggered wake-word assistant.", flush=True)
-                return
+                    requested_at = float(trigger.read_text().strip())
+                    trigger.unlink(missing_ok=True)
+                    # Ignore taps made while Lloyd was busy if they are stale.
+                    if 0 <= time.time() - requested_at <= 5:
+                        print("Physical Action button triggered wake-word assistant.", flush=True)
+                        return
+                except (OSError, ValueError):
+                    trigger.unlink(missing_ok=True)
             try:
                 data = audio_queue.get(timeout=0.2)
             except queue.Empty:
