@@ -206,9 +206,14 @@ def select_usb_microphone(sd):
     devices = sd.query_devices()
     if configured != "auto":
         return int(configured)
+    # The SP 20 ML may be labelled by its model name rather than the word USB.
+    preferred = ("sennheiser", "sp 20", "sp20", "usb")
     for index, device in enumerate(devices):
-        if device.get("max_input_channels", 0) > 0 and "usb" in device.get("name", "").lower():
+        name = device.get("name", "").lower()
+        if device.get("max_input_channels", 0) > 0 and any(token in name for token in preferred):
+            print(f"Selected USB microphone [{index}]: {device.get('name')}", flush=True)
             return index
+    print("No named USB/Sennheiser input found; checking the system default input.", flush=True)
     default_input = sd.default.device[0]
     if default_input is None or int(default_input) < 0:
         raise RuntimeError("No microphone input device is available. Check the USB microphone and ALSA.")
