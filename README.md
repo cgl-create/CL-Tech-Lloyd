@@ -18,6 +18,7 @@ Then run:
 lloyd setup
 lloyd
 lloyd status
+lloyd voice
 ```
 
 The installer downloads build dependencies, builds llama.cpp locally for the target architecture, and installs the pinned default GGUF model from the `lloyd-model-v0.1` GitHub Release. It verifies the model's SHA-256 digest before installation. Internet is required during installation; local inference afterwards does not require a cloud API or internet connection.
@@ -40,9 +41,27 @@ Default model: `SmolLM2-360M-Instruct-Q4_K_M.gguf`, distributed in the project r
 
 The current chat loop processes each prompt independently; conversation history is not yet retained between prompts.
 
+## Experimental offline voice mode
+
+The repository includes an optional push-to-talk voice prototype:
+
+- Vosk small English model for offline speech recognition.
+- eSpeak NG for offline speech output.
+- PortAudio via python-sounddevice for microphone capture.
+- Existing local llama.cpp model for responses.
+
+After installing the main Lloyd build, update the source files from the repository and install voice dependencies:
+
+```sh
+sudo bash /opt/lloyd/voice/install-voice.sh
+lloyd voice
+```
+
+Voice mode is push-to-talk: press Enter to begin speaking, then press Enter again to finish. It currently targets English and uses the system's default audio input/output devices. It is experimental and must be tested with the actual USB audio device. Wake-word detection and GPIO LED control are not included yet. The RGB LED remains intentionally unconfigured until its common pin, colour pin order, and wiring are confirmed.
+
 ## Project status
 
-This is an early development build. The current implementation provides local text chat through llama.cpp and a terminal setup/status interface. Wake-word detection, speech-to-text, microphone streaming, TTS, GPIO status, encrypted backups, and a persistent voice-assistant daemon are not yet implemented in this installer build.
+This is an early development build. Local text chat is available through llama.cpp. An optional experimental push-to-talk voice prototype has been added; hardware compatibility and audio-device selection still need testing. Persistent conversation history, wake-word detection, GPIO status control, encrypted backups, and a persistent voice-assistant daemon are not yet implemented.
 
 ## Website and source
 
