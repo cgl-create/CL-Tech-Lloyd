@@ -74,6 +74,31 @@ lloyd voice
 
 Voice mode is push-to-talk: press Enter to begin speaking, then press Enter again to finish. It currently targets English and uses the system's default audio input/output devices. It is experimental and must be tested with the actual USB audio device. Wake-word detection and GPIO LED control are not included yet. The RGB LED remains intentionally unconfigured until its common pin, colour pin order, and wiring are confirmed.
 
+## Offline voice and “Hey Lloyd” wake word
+
+Voice support is optional. Install it once:
+
+```sh
+sudo bash /opt/lloyd/voice/install-voice.sh
+```
+
+The voice stack uses Vosk small English speech recognition, eSpeak NG speech output, PortAudio/sounddevice microphone capture, and the local llama.cpp model.
+
+- `lloyd voice` starts push-to-talk mode.
+- `lloyd wake` enables the persistent local wake-word service.
+- Say **“Hey Lloyd”**, wait for “I'm listening”, then speak your request.
+- `lloyd wake-stop` stops and disables the wake-word service.
+
+Wake-word recognition runs locally on the Pi. It continuously uses the microphone while active and may consume CPU and memory on the Pi 3B+. It currently targets English and uses the system's default audio input device. Test microphone selection and recognition on the actual USB audio device; this code has not been hardware-tested in this repository session.
+
+## RGB status LED
+
+The dashboard includes LED colour meanings and proposed Pi GPIO wiring. The optional voice controller supports: **blue = listening**, **amber = thinking**, **green = speaking**, **red = error**, and **off = idle**.
+
+Proposed common-cathode wiring: red GPIO17 (physical pin 11), green GPIO27 (physical pin 13), blue GPIO22 (physical pin 15), and common cathode to GND (physical pin 9). Use a separate 220–330 Ω resistor for each colour channel. This is a proposed mapping only: confirm the LED's common leg and R/G/B leg order before connecting it.
+
+The installer creates `/etc/lloyd/led.conf` with `enabled=false`. Keep it disabled until the physical LED type and wiring are confirmed. Then set `enabled=true` and ensure the GPIO numbers match the actual wiring.
+
 ## Project status
 
 This is an early development build. Local text chat is available through llama.cpp. An optional experimental push-to-talk voice prototype has been added; hardware compatibility and audio-device selection still need testing. Persistent conversation history and encrypted backups are not yet implemented. Wake-word and optional GPIO LED code are present but require installation and hardware testing.
