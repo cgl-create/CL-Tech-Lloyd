@@ -1,14 +1,15 @@
 [Unit]
-Description=CGL+ Lloyd physical GPIO buttons
-After=lloyd-web.service
-Requires=lloyd-web.service
+Description=CGL+ Lloyd physical GPIO buttons and direct assistant controls
+After=local-fs.target sound.target
+Wants=sound.target
 
 [Service]
 Type=simple
 User=lloyd
 Group=lloyd
-SupplementaryGroups=gpio
+SupplementaryGroups=audio gpio
 WorkingDirectory=/opt/lloyd
+Environment=HOME=/var/lib/lloyd
 ExecStart=/usr/bin/python3 /opt/lloyd/hardware/buttons.py
 Restart=on-failure
 RestartSec=3
