@@ -102,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/discover":
             try:
                 network = local_network()
-                hosts = [str(x) for x in network.hosts()]
+                hosts = [str(x) for x in network.hosts() if str(x) != self.server.local_ip]
                 found = [{"ip": self.server.local_ip, "url": f"http://{self.server.local_ip}:{PORT}"}]
                 def probe(host):
                     try:
