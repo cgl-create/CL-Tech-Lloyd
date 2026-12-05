@@ -31,12 +31,15 @@ fi
 
 echo "[3/4] Installing dashboard and optional wake-word services..."
 install -m 0644 "$TMP/src/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service
+install -m 0644 "$TMP/src/systemd/lloyd-buttons.service" /etc/systemd/system/lloyd-buttons.service
 if [[ -f "$TMP/src/systemd/lloyd-wakeword.service" ]]; then
   install -m 0644 "$TMP/src/systemd/lloyd-wakeword.service" /etc/systemd/system/lloyd-wakeword.service
 fi
 systemctl daemon-reload
 systemctl enable --now lloyd-web.service
 systemctl restart lloyd-web.service
+systemctl enable --now lloyd-buttons.service
+systemctl restart lloyd-buttons.service
 
 echo "[4/4] Checking service..."
 systemctl --no-pager --full status lloyd-web.service || true
