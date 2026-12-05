@@ -14,6 +14,28 @@
 <div class="wizardPage" data-page="3"><h3>04 · Check and save</h3><p>Review your configuration. You can change it later by running setup again.</p><div class="reply" id="review">Lloyd · 3 threads · 512 context · 160 response tokens</div><div class="wizardFoot"><button type="button" class="secondary prev">Back</button><button type="submit" id="saveSetup">Save and finish ✓</button></div></div>
 </form></section>
 <section class="card"><div class="eyebrow">VOICE INTERFACE</div><h2 style="margin:7px 0">Talk to Lloyd</h2><p>Press the microphone, speak naturally, then press stop. Lloyd will think locally and speak its answer aloud.</p><div class="talk"><div class="orbWrap"><div class="orb" id="orb"></div></div><div><div class="voiceControls"><button id="mic" aria-label="Start listening">🎙</button><div class="voiceState" id="voiceState">Ready when you are</div><div class="small muted" id="voiceHint">Microphone permission may be requested.</div></div><div class="small muted">I heard:</div><div class="transcript" id="heard">Your words will appear here.</div><div class="small muted">Lloyd says:</div><div class="reply" id="reply">Press the microphone and ask Lloyd a question.</div><div class="actions"><button class="secondary" id="speakAgain">↻ Speak reply again</button><button class="secondary" id="stopSpeech">Stop speaking</button></div></div></div></section>
+<section class="card" id="led-guide">
+<div class="eyebrow">HARDWARE · RGB STATUS LED</div>
+<h2 style="margin:7px 0">Lloyd LED status guide</h2>
+<p>The RGB LED shows what Lloyd is doing. These states are also used by the offline voice service when the LED is enabled.</p>
+<div class="grid">
+<div><strong style="color:#60a5fa">Blue · Listening</strong><p class="small">Microphone is listening for “Hey Lloyd” or capturing your request.</p></div>
+<div><strong style="color:#f2c94c">Amber · Thinking</strong><p class="small">Lloyd is generating a response locally.</p></div>
+<div><strong style="color:#69d5a2">Green · Speaking</strong><p class="small">Lloyd is speaking its response.</p></div>
+<div><strong style="color:#ff6666">Red · Error</strong><p class="small">A voice or LED hardware error was detected.</p></div>
+<div><strong style="color:#a1a5b0">Off · Idle</strong><p class="small">Waiting for the wake word.</p></div>
+</div>
+<h3>Proposed Raspberry Pi 3B+ wiring</h3>
+<table style="width:100%;border-collapse:collapse;text-align:left">
+<tr><th style="padding:8px;border-bottom:1px solid #343741">RGB LED leg/channel</th><th style="padding:8px;border-bottom:1px solid #343741">Pi connection</th></tr>
+<tr><td style="padding:8px">Red (R)</td><td style="padding:8px">GPIO17 · physical pin 11 · 220–330 Ω resistor</td></tr>
+<tr><td style="padding:8px">Green (G)</td><td style="padding:8px">GPIO27 · physical pin 13 · 220–330 Ω resistor</td></tr>
+<tr><td style="padding:8px">Blue (B)</td><td style="padding:8px">GPIO22 · physical pin 15 · 220–330 Ω resistor</td></tr>
+<tr><td style="padding:8px">Common cathode</td><td style="padding:8px">GND · physical pin 9</td></tr>
+</table>
+<p class="small" style="background:#282416;border:1px solid #66552b;border-radius:10px;padding:12px">Important: this pin map assumes a common-cathode RGB LED. The LED leg order and common-anode/common-cathode type have not been physically verified. Do not wire it until the LED is identified. Each colour channel needs its own resistor. Never connect an LED directly to a GPIO pin.</p>
+<p class="small">The controller is deliberately disabled by default in <code>/etc/lloyd/led.conf</code>. After verifying the LED type and wiring, set <code>enabled=true</code>. The voice service uses the configured BCM GPIO numbers.</p>
+</section>
 <section class="card"><div class="eyebrow">DEVICE</div><h3>System controls</h3><p class="muted">Recheck model/runtime and open the device discovery page.</p><div class="actions"><button class="secondary" id="refresh">Refresh status</button><a href="/my-device.html" style="align-self:center;color:var(--yellow)">Find other Lloyd devices →</a><span id="saveMsg" class="toast"></span></div></section>
 </main>
 <script>
