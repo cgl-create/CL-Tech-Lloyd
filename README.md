@@ -76,7 +76,7 @@ Voice mode is push-to-talk: press Enter to begin speaking, then press Enter agai
 
 ## Project status
 
-This is an early development build. Local text chat is available through llama.cpp. An optional experimental push-to-talk voice prototype has been added; hardware compatibility and audio-device selection still need testing. Persistent conversation history, wake-word detection, GPIO status control, encrypted backups, and a persistent voice-assistant daemon are not yet implemented.
+This is an early development build. Local text chat is available through llama.cpp. An optional experimental push-to-talk voice prototype has been added; hardware compatibility and audio-device selection still need testing. Persistent conversation history and encrypted backups are not yet implemented. Wake-word and optional GPIO LED code are present but require installation and hardware testing.
 
 ## Website and source
 
