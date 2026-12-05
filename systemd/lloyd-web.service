@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=lloyd
 Group=lloyd
+SupplementaryGroups=audio
 WorkingDirectory=/opt/lloyd/web
 ExecStart=/usr/bin/python3 /opt/lloyd/web/server.py
 Restart=on-failure
