@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                         snapshot[key] = published[key]
             except (OSError, json.JSONDecodeError):
                 pass
-            if physical_state in ("wake_word", "listening", "thinking", "speaking", "error"):
+            if (wake_active and physical_state == "wake_word") or physical_state in ("listening", "thinking", "speaking", "error"):
                 snapshot["state"] = physical_state
             snapshot["action_held"] = BUTTON_HELD.exists()
             snapshot["muted"] = current_muted()
