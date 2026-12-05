@@ -47,6 +47,16 @@ EOF
     echo "Runtime: $([[ -x "$LLAMA" ]] && echo ready || echo missing)"
     echo "Memory: $(awk '/MemAvailable/ {print $2 " kB available"}' /proc/meminfo)"
     ;;
+  voice)
+    VOICE_PY="/opt/lloyd/voice-venv/bin/python"
+    VOICE_APP="/opt/lloyd/voice/voice.py"
+    if [[ ! -x "$VOICE_PY" || ! -f "$VOICE_APP" ]]; then
+      echo "Offline voice support is not installed."
+      echo "Run: sudo bash /opt/lloyd/voice/install-voice.sh"
+      exit 1
+    fi
+    exec "$VOICE_PY" "$VOICE_APP"
+    ;;
   chat)
     if [[ ! -x "$LLAMA" || ! -s "$MODEL" ]]; then
       echo "Lloyd runtime/model is not installed. Run the installer again."
@@ -59,12 +69,12 @@ EOF
       IFS= read -r prompt || break
       [[ "$prompt" == "/exit" ]] && break
       [[ -z "$prompt" ]] && continue
-      "$LLAMA" -m "$MODEL" -p "<|im_start|>system\nYou are $NAME, a concise offline assistant. Be helpful, admit uncertainty, and do not claim to use the internet.\n<|im_end|>\n<|im_start|>user\n$prompt\n<|im_end|>\n<|im_start|>assistant\n" \
+      "$LLAMA" -m "$MODEL" -p "<|im_start|>system\nYou are $NAME, a capable and concise offline assistant. Answer ordinary questions directly. Attempt basic arithmetic and explain working briefly when useful. Explain technical topics accurately in simple language. Follow instructions. Admit uncertainty instead of inventing facts. Never claim to use the internet.\n<|im_end|>\n<|im_start|>user\n$prompt\n<|im_end|>\n<|im_start|>assistant\n" \
         -n "$TOKENS" -c "$CONTEXT" -t "$THREADS" --temp 0.7 --no-display-prompt
     done
     ;;
   *)
-    echo "Usage: lloyd [chat|setup|status]"
+    echo "Usage: lloyd [chat|voice|setup|status]"
     exit 2
     ;;
 esac
