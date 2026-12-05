@@ -18,6 +18,55 @@ MODEL = DATA / "models/lloyd-model.gguf"
 LLAMA = "/usr/local/bin/llama-cli"
 PORT = 2674
 LOCK = threading.Lock()
+VOICE_LOCK = threading.Lock()
+VOICE_STATE = {"state": "idle", "text": "", "answer": "", "error": ""}
+VOICE_PROCESS = None
+VOICE_MUTED = False
+VOICE_VOLUME = 70
+
+def voice_worker():
+    global VOICE_PROCESS
+    python = "/opt/lloyd/voice-venv/bin/python"
+    script = "/opt/lloyd/voice/voice.py"
+    with VOICE_LOCK:
+        VOICE_STATE.update({"state": "listening", "text": "", "answer": "", "error": ""})
+    try:
+        if not os.path.isfile(python) or not os.path.isfile(script):
+            raise RuntimeError("Install Lloyd offline voice support first.")
+        proc = subprocess.Popen([python, script, "--dashboard-once"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True)
+        with VOICE_LOCK:
+            VOICE_PROCESS = proc
+        stdout, stderr = proc.communicate(timeout=240)
+        payload = None
+        for line in reversed(stdout.splitlines()):
+            try:
+                candidate = json.loads(line)
+                if "text" in candidate or "error" in candidate:
+                    payload = candidate
+                    break
+            except json.JSONDecodeError:
+                continue
+        if proc.returncode != 0 or not payload or payload.get("error"):
+            raise RuntimeError((payload or {}).get("error") or stderr[-1200:] or "Pi microphone voice task failed.")
+        with VOICE_LOCK:
+            VOICE_STATE.update({"state": "done", "text": payload.get("text", ""),
+                                "answer": payload.get("answer", ""), "error": ""})
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        with VOICE_LOCK:
+            VOICE_STATE.update({"state": "error", "error": "Voice task timed out."})
+    except Exception as exc:
+        with VOICE_LOCK:
+            VOICE_STATE.update({"state": "error", "error": str(exc)})
+    finally:
+        with VOICE_LOCK:
+            VOICE_PROCESS = None
+
 
 def read_config():
     values = {"name": "Lloyd", "threads": "3", "context": "512", "max_tokens": "160"}
@@ -99,6 +148,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file("dashboard.html", "text/html; charset=utf-8")
         if path in ("/finder", "/my-device.html"):
             return self.send_file("finder.html", "text/html; charset=utf-8")
+        if path == "/api/voice/status":
+            with VOICE_LOCK:
+                return self.send_json(dict(VOICE_STATE))
         if path == "/api/health":
             return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
         if path == "/api/status":
@@ -131,6 +183,41 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/voice/action":
+            global VOICE_PROCESS
+            with VOICE_LOCK:
+                current = VOICE_STATE["state"]
+                proc = VOICE_PROCESS
+                if current in ("listening", "thinking", "speaking") and proc:
+                    proc.terminate()
+                    VOICE_STATE.update({"state": "idle", "error": "Voice action cancelled."})
+                    return self.send_json({"state": "idle", "cancelled": True})
+                if current in ("listening", "thinking", "speaking"):
+                    return self.send_json({"state": current, "busy": True}, 409)
+                VOICE_STATE.update({"state": "starting", "text": "", "answer": "", "error": ""})
+            threading.Thread(target=voice_worker, daemon=True).start()
+            return self.send_json({"state": "starting"})
+        if path == "/api/voice/audio":
+            global VOICE_MUTED, VOICE_VOLUME
+            action = str(data.get("action", ""))
+            if action == "mute":
+                VOICE_MUTED = not VOICE_MUTED
+                cmd = ["amixer", "-q", "sset", "Master", "mute" if VOICE_MUTED else "unmute"]
+            elif action == "volume":
+                direction = str(data.get("direction", ""))
+                if direction not in ("up", "down"):
+                    return self.send_json({"error": "Volume direction must be up or down."}, 400)
+                VOICE_VOLUME = max(0, min(100, VOICE_VOLUME + (5 if direction == "up" else -5)))
+                cmd = ["amixer", "-q", "sset", "Master", f"{VOICE_VOLUME}%"]
+            else:
+                return self.send_json({"error": "Unknown audio action."}, 400)
+            try:
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if result.returncode:
+                    return self.send_json({"error": result.stderr.strip() or "Could not control the Pi audio mixer. Check ALSA/amixer."}, 503)
+                return self.send_json({"muted": VOICE_MUTED, "volume": VOICE_VOLUME})
+            except FileNotFoundError:
+                return self.send_json({"error": "amixer is not installed. Install alsa-utils on the Raspberry Pi."}, 503)
         if path == "/api/transcribe":
             if self.headers.get("Content-Type", "").split(";", 1)[0].strip() != "application/octet-stream":
                 return self.send_json({"error": "Send mono 16 kHz signed 16-bit PCM audio."}, 415)
