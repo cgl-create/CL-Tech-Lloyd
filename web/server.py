@@ -91,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self.send_file("dashboard.html", "text/html; charset=utf-8")
-        if path == "/finder":
+        if path in ("/finder", "/my-device.html"):
             return self.send_file("finder.html", "text/html; charset=utf-8")
         if path == "/api/health":
             return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
