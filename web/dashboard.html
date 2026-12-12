@@ -84,7 +84,7 @@ main{width:min(1440px,100%);margin:0 auto;padding:30px clamp(18px,3vw,42px) 34px
     <section class="panel" id="devices">
      <div class="panelhead"><div><h2>Hardware controls</h2><p class="hint">Pi GPIO · shared controller state</p></div><span class="pill online" id="syncPill"><i class="dot"></i><span>Live sync</span></span></div>
      <div class="controlgrid">
-      <div class="control"><div class="controltop"><span class="controlname">Action</span><span class="pill" id="actionState">Idle</span></div><div class="controlmeta">GPIO 5 · pin 29</div><button class="secondary" id="actionMirror">Start</button></div>
+      <div class="control"><div class="controltop"><span class="controlname">Action</span><span class="pill" id="actionState">Checking GPIO</span></div><div class="controlmeta">GPIO 5 · pin 29</div><button class="secondary" id="actionMirror">Start</button></div>
       <div class="control"><div class="controltop"><span class="controlname">Microphone</span><span class="pill" id="muteState">Unmuted</span></div><div class="controlmeta">GPIO 6 · pin 31</div><button class="secondary" id="muteBtn">Mute mic</button></div>
       <div class="control" style="grid-column:1/-1"><div class="controltop"><span class="controlname">Speaker output</span><span class="volnumber" id="volumeText">70%</span></div><div class="controlmeta">Volume − GPIO 13 · Volume + GPIO 19</div><div class="volrow"><button class="secondary" id="volDown">−</button><div class="voltrack"><div class="volfill" id="volFill"></div></div><button class="secondary" id="volUp">+</button></div></div>
      </div><p class="hint" style="margin-top:12px">Physical button changes sync automatically with this panel.</p>
@@ -94,7 +94,8 @@ main{width:min(1440px,100%);margin:0 auto;padding:30px clamp(18px,3vw,42px) 34px
      <div class="statuslist">
       <div class="statusrow"><span>Wake-word service</span><strong id="wakeWord">Checking</strong></div>
       <div class="statusrow"><span>Assistant state</span><strong id="assistantState">Idle</strong></div>
-      <div class="statusrow"><span>Action button</span><strong id="actionHeld">Released</strong></div>
+      <div class="statusrow"><span>Action GPIO 5</span><strong id="actionHeld">Checking</strong></div>
+       <div class="statusrow"><span>RGB status LED</span><strong id="ledStatus">Checking</strong></div>
       <div class="statusrow"><span>Microphone</span><strong id="micStatus">Unmuted</strong></div>
       <div class="statusrow"><span>Speaker level</span><strong id="speakerStatus">70%</strong></div>
       <div class="statusrow"><span>Web interface</span><strong>Port 2674</strong></div>
@@ -134,8 +135,13 @@ if(s.error&&state==="error"){$("reply").textContent=s.error}
 function renderControls(s){muted=!!s.muted;volume=Number(s.volume??70);wakeWord=!!s.wake_word;
 $("muteBtn").textContent=muted?"Unmute mic":"Mute mic";$("muteState").textContent=muted?"Muted":"Unmuted";$("muteState").className="pill"+(muted?" warn":" online");
 $("volumeText").textContent=volume+"%";$("volFill").style.width=volume+"%";$("speakerStatus").textContent=volume+"%";$("micStatus").textContent=muted?"Muted":"Unmuted";
-$("wakeWord").textContent=wakeWord?"Active · Hey Lloyd":"Off";$("actionHeld").textContent=s.action_held?"Pressed / held":"Released";
-setPill($("syncPill"),"Live sync","online");
+$("wakeWord").textContent=wakeWord?"Active · Hey Lloyd":"Off";
+const gpio=s.gpio_pins||{}, actionLevel=gpio["5"], gpioReady=!!s.gpio_online;
+$("actionHeld").textContent=!gpioReady?(s.gpio_error||"Controller offline"):(Number(actionLevel)===0?"Pressed":"Released");
+$("actionState").textContent=!gpioReady?"GPIO offline":(Number(actionLevel)===0?"Pressed":"Released");
+$("actionState").className="pill"+(gpioReady?" online":" error");
+$("ledStatus").textContent=s.led_enabled?"Active":(s.led_reason||"Disabled");
+setPill($("syncPill"),gpioReady?"GPIO synced":"GPIO offline",gpioReady?"online":"error");
 }
 async function refresh(){if(refreshBusy)return;refreshBusy=true;try{const [s,v]=await Promise.all([api("/api/status"),api("/api/voice/status")]);$("model").textContent=s.model?"Installed":"Missing";$("runtime").textContent=s.runtime?"Ready":"Missing";$("memory").textContent=s.memory_available;$("greeting").textContent="Hello. I'm "+s.name+".";$("hostline").textContent=location.host+" · Raspberry Pi · Local network";setPill($("connection"),"Device online","online");renderControls(s);renderState(v);$("lastSync").textContent="Synced "+new Date().toLocaleTimeString();}catch(e){setPill($("connection"),"Connection issue","error");$("hostline").textContent=e.message;setPill($("syncPill"),"Offline","error")}finally{refreshBusy=false}}
 async function voiceAction(){try{const d=await api("/api/voice/action",post({}));$("voiceDesc").textContent=d.released?"Push-to-talk released. Processing…":d.busy?"Lloyd is already busy.":"Starting microphone…";await refresh()}catch(e){$("voiceDesc").textContent=e.message}}
