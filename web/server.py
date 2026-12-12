@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import signal
+import time
 import urllib.parse
 
 import threading
@@ -33,6 +34,7 @@ BUTTON_TRIGGER = DATA / "button-trigger"
 LED_STATE = DATA / "led-state"
 VOLUME_FILE = DATA / "speaker-volume"
 VOICE_STATUS = DATA / "voice-status.json"
+GPIO_STATUS = DATA / "gpio-status.json"
 MUSIC_DIR = DATA / "music"
 MUSIC_STATUS = DATA / "music-status.json"
 MUSIC_PLAYER = Path("/opt/lloyd/music/player.py")
@@ -128,6 +130,12 @@ def status():
         assistant_state = LED_STATE.read_text().strip()
     except OSError:
         assistant_state = "idle"
+    try:
+        gpio = json.loads(GPIO_STATUS.read_text())
+        gpio_online = gpio.get("service") == "ready" and time.time() - float(gpio.get("updated_at", 0)) < 3
+    except (OSError, ValueError, json.JSONDecodeError):
+        gpio = {}
+        gpio_online = False
     return {
         "name": cfg["name"], "model": MODEL.is_file(),
         "runtime": os.access(LLAMA, os.X_OK), "memory_available": mem,
@@ -135,7 +143,12 @@ def status():
         "assistant_state": assistant_state,
         "action_held": BUTTON_HELD.exists(),
         "muted": current_muted(), "volume": current_volume(),
-        "controls_source": "shared-hardware-state"
+        "controls_source": "shared-hardware-state",
+        "gpio_online": gpio_online,
+        "gpio_pins": gpio.get("pins", {}),
+        "led_enabled": bool(gpio.get("led_enabled", False)),
+        "led_reason": gpio.get("led_reason", "GPIO controller has not reported status."),
+        "gpio_error": gpio.get("error", "")
     }
 
 def local_network():
