@@ -2,10 +2,11 @@
 """CGL+ Lloyd local audio output engine. ffmpeg decodes; sounddevice outputs PCM."""
 import subprocess
 import sys
-import time
+import signal
 import sounddevice as sd
 
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
     if len(sys.argv) != 2:
         raise SystemExit("Usage: player.py TRACK")
     track = sys.argv[1]
