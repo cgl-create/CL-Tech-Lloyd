@@ -28,11 +28,14 @@ if [[ -d "$TMP/src/voice" ]]; then
   cp -a "$TMP/src/voice/." "$APP_DIR/voice/"
   chown -R root:root "$APP_DIR/voice"
 fi
-if [[ -d "$TMP/src/music" ]]; then
+if [[ -f "$TMP/src/music/player.py" ]]; then
   install -d -o root -g root "$APP_DIR/music"
-  cp -a "$TMP/src/music/." "$APP_DIR/music/"
-  chown -R root:root "$APP_DIR/music"
+  install -o root -g root -m 0755 "$TMP/src/music/player.py" "$APP_DIR/music/player.py"
+else
+  echo "ERROR: music/player.py is missing from the downloaded repository archive."
+  exit 1
 fi
+chown -R root:root "$APP_DIR/music"
 install -d -o lloyd -g lloyd -m 0775 /var/lib/lloyd/music
 if [[ -d /home/nik/Music ]]; then
   find /home/nik/Music -maxdepth 1 -type f \( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' -o -iname '*.m4a' \) -exec cp -n -t /var/lib/lloyd/music {} +
@@ -68,6 +71,10 @@ echo "[4/4] Checking service..."
 systemctl --no-pager --full status lloyd-web.service || true
 IP="$(hostname -I | awk '{print $1}')"
 echo
+echo "Music runtime check:"
+test -s "$APP_DIR/music/player.py" && echo "  player.py: installed" || { echo "  player.py: MISSING"; exit 1; }
+command -v ffmpeg >/dev/null && echo "  ffmpeg: installed" || { echo "  ffmpeg: MISSING"; exit 1; }
+command -v aplay >/dev/null && echo "  aplay: installed" || { echo "  aplay: MISSING"; exit 1; }
 echo "Update complete. Existing model and llama.cpp build were left untouched."
 echo "Install voice dependencies with: sudo bash /opt/lloyd/voice/install-voice.sh"
 echo "Enable wake word with: lloyd wake"
