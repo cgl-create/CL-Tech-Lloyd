@@ -192,6 +192,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def do_GET(self):
+        global MUSIC_PROCESS
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self.send_file("dashboard.html", "text/html; charset=utf-8")
