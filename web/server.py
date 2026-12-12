@@ -6,6 +6,9 @@ import json
 import os
 import socket
 import subprocess
+import signal
+import urllib.parse
+
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +33,13 @@ BUTTON_TRIGGER = DATA / "button-trigger"
 LED_STATE = DATA / "led-state"
 VOLUME_FILE = DATA / "speaker-volume"
 VOICE_STATUS = DATA / "voice-status.json"
+MUSIC_DIR = DATA / "music"
+MUSIC_STATUS = DATA / "music-status.json"
+MUSIC_PLAYER = Path("/opt/lloyd/music/player.py")
+MUSIC_PYTHON = Path("/opt/lloyd/voice-venv/bin/python")
+MUSIC_PROCESS = None
+MUSIC_LOCK = threading.Lock()
+MAX_MUSIC_UPLOAD = 100 * 1024 * 1024
 
 def current_volume():
     try:
@@ -212,6 +222,24 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["volume"] = current_volume()
             snapshot["source"] = "physical-button" if (wake_active or physical_state != "idle") else "dashboard"
             return self.send_json(snapshot)
+        if path == "/api/music/library":
+            MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+            tracks = []
+            for item in sorted(MUSIC_DIR.iterdir(), key=lambda p: p.name.lower()):
+                if item.is_file() and item.suffix.lower() in (".mp3", ".wav", ".flac", ".ogg", ".m4a"):
+                    tracks.append({"name": item.name, "size": item.stat().st_size})
+            return self.send_json({"tracks": tracks})
+        if path == "/api/music/status":
+            try:
+                state = json.loads(MUSIC_STATUS.read_text())
+            except (OSError, json.JSONDecodeError):
+                state = {"state": "stopped", "track": ""}
+            with MUSIC_LOCK:
+                if MUSIC_PROCESS is not None and MUSIC_PROCESS.poll() is not None:
+                    state = {"state": "stopped", "track": ""}
+                    MUSIC_STATUS.write_text(json.dumps(state))
+                    MUSIC_PROCESS = None
+            return self.send_json(state)
         if path == "/api/health":
             return self.send_json({"service": "CGL+ Lloyd", "port": PORT, "ok": True})
         if path == "/api/status":
@@ -250,6 +278,77 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_body()
             except Exception:
                 return self.send_json({"error": "Invalid JSON request."}, 400)
+        if path == "/api/music/upload":
+            filename = urllib.parse.unquote(urlparse(self.path).query.removeprefix("filename="))
+            filename = Path(filename).name
+            if not filename or Path(filename).suffix.lower() not in (".mp3", ".wav", ".flac", ".ogg", ".m4a"):
+                return self.send_json({"error": "Upload an MP3, WAV, FLAC, OGG or M4A audio file."}, 400)
+            try:
+                raw = self.read_raw(MAX_MUSIC_UPLOAD)
+                MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+                target = MUSIC_DIR / filename
+                if target.exists():
+                    stem, suffix = target.stem, target.suffix
+                    n = 2
+                    while (MUSIC_DIR / f"{stem} ({n}){suffix}").exists():
+                        n += 1
+                    target = MUSIC_DIR / f"{stem} ({n}){suffix}"
+                temp = target.with_suffix(target.suffix + ".upload")
+                temp.write_bytes(raw)
+                os.chmod(temp, 0o664)
+                os.replace(temp, target)
+                return self.send_json({"uploaded": target.name, "size": target.stat().st_size})
+            except ValueError as exc:
+                return self.send_json({"error": str(exc)}, 413)
+            except OSError as exc:
+                return self.send_json({"error": str(exc)}, 500)
+        if path == "/api/music/control":
+            global MUSIC_PROCESS
+            try:
+                data = self.read_body()
+            except Exception:
+                return self.send_json({"error": "Invalid JSON request."}, 400)
+            action = str(data.get("action", ""))
+            with MUSIC_LOCK:
+                if action == "play":
+                    filename = Path(str(data.get("track", ""))).name
+                    track = MUSIC_DIR / filename
+                    if not track.is_file() or track.suffix.lower() not in (".mp3", ".wav", ".flac", ".ogg", ".m4a"):
+                        return self.send_json({"error": "Choose a track from the music library."}, 400)
+                    if MUSIC_PROCESS is not None and MUSIC_PROCESS.poll() is None:
+                        MUSIC_PROCESS.terminate()
+                        try:
+                            MUSIC_PROCESS.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            MUSIC_PROCESS.kill()
+                    if not MUSIC_PLAYER.is_file() or not MUSIC_PYTHON.is_file():
+                        return self.send_json({"error": "Music player runtime is missing. Run the Lloyd updater."}, 503)
+                    MUSIC_PROCESS = subprocess.Popen([str(MUSIC_PYTHON), str(MUSIC_PLAYER), str(track)])
+                    MUSIC_STATUS.write_text(json.dumps({"state": "playing", "track": filename, "pid": MUSIC_PROCESS.pid}))
+                    return self.send_json({"state": "playing", "track": filename})
+                if action in ("pause", "resume", "stop"):
+                    if MUSIC_PROCESS is None or MUSIC_PROCESS.poll() is not None:
+                        return self.send_json({"error": "Nothing is currently playing."}, 409)
+                    if action == "pause":
+                        MUSIC_PROCESS.send_signal(signal.SIGSTOP)
+                        state = "paused"
+                    elif action == "resume":
+                        MUSIC_PROCESS.send_signal(signal.SIGCONT)
+                        state = "playing"
+                    else:
+                        MUSIC_PROCESS.terminate()
+                        state = "stopped"
+                    previous = {}
+                    try:
+                        previous = json.loads(MUSIC_STATUS.read_text())
+                    except (OSError, json.JSONDecodeError):
+                        pass
+                    previous.update({"state": state})
+                    MUSIC_STATUS.write_text(json.dumps(previous))
+                    if action == "stop":
+                        MUSIC_PROCESS = None
+                    return self.send_json(previous)
+            return self.send_json({"error": "Unknown music action."}, 400)
         if path == "/api/voice/repeat":
             global REPEAT_PROCESS
             if data.get("action") == "stop":
