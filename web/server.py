@@ -36,7 +36,7 @@ VOICE_STATUS = DATA / "voice-status.json"
 MUSIC_DIR = DATA / "music"
 MUSIC_STATUS = DATA / "music-status.json"
 MUSIC_PLAYER = Path("/opt/lloyd/music/player.py")
-MUSIC_PYTHON = Path("/opt/lloyd/voice-venv/bin/python")
+MUSIC_PYTHON = Path("/usr/bin/python3")
 MUSIC_PROCESS = None
 MUSIC_LOCK = threading.Lock()
 MAX_MUSIC_UPLOAD = 100 * 1024 * 1024
@@ -322,8 +322,12 @@ class Handler(BaseHTTPRequestHandler):
                             MUSIC_PROCESS.wait(timeout=3)
                         except subprocess.TimeoutExpired:
                             MUSIC_PROCESS.kill()
-                    if not MUSIC_PLAYER.is_file() or not MUSIC_PYTHON.is_file():
-                        return self.send_json({"error": "Music player runtime is missing. Run the Lloyd updater."}, 503)
+                    if not MUSIC_PLAYER.is_file():
+                        return self.send_json({"error": "Music player file is missing at /opt/lloyd/music/player.py. Run the Lloyd updater again."}, 503)
+                    if not MUSIC_PYTHON.is_file():
+                        return self.send_json({"error": "System Python is missing."}, 503)
+                    if not __import__("shutil").which("ffmpeg") or not __import__("shutil").which("aplay"):
+                        return self.send_json({"error": "Music audio tools are missing. Run the Lloyd updater to install ffmpeg and alsa-utils."}, 503)
                     MUSIC_PROCESS = subprocess.Popen([str(MUSIC_PYTHON), str(MUSIC_PLAYER), str(track)])
                     MUSIC_STATUS.write_text(json.dumps({"state": "playing", "track": filename, "pid": MUSIC_PROCESS.pid}))
                     return self.send_json({"state": "playing", "track": filename})
