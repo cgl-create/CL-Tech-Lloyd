@@ -120,15 +120,9 @@ def current_volume():
         return 70
 
 def set_volume(direction):
-    controls = subprocess.run(["amixer", "scontrols"], capture_output=True,
-                              text=True, timeout=4).stdout
-    control = next((name for name in ("Master", "PCM", "Speaker")
-                    if "'" + name + "'" in controls), None)
-    if not control:
-        print("[LloydButtons] No Master/PCM/Speaker ALSA mixer control found.", flush=True)
-        return
     value = max(0, min(100, current_volume() + (5 if direction == "up" else -5)))
-    result = subprocess.run(["amixer", "-q", "sset", control, f"{value}%"],
+    # Sennheiser SP 20 is ALSA card 1; adjust playback PCM only.
+    result = subprocess.run(["amixer", "-q", "-c", "1", "sset", "PCM", f"{value}%"],
                             capture_output=True, text=True, timeout=4)
     if result.returncode:
         print("[LloydButtons] Volume error: " + result.stderr.strip(), flush=True)
