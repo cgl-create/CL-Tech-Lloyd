@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Direct GPIO controls and animated RGB status light for CGL+ Lloyd."""
 import os
+import json
 import signal
 import subprocess
 import time
@@ -19,6 +20,7 @@ WAKE_TRIGGER = DATA / "button-trigger"
 BUTTON_HELD = DATA / "button-held"
 BUTTON_RELEASED = DATA / "button-released"
 LED_CONFIG = Path("/etc/lloyd/led.conf")
+GPIO_STATUS = DATA / "gpio-status.json"
 BUTTONS = {5: "ACTION", 6: "MUTE", 13: "VOLUME_DOWN", 19: "VOLUME_UP"}
 POLL = 0.02
 DEBOUNCE = 0.06
@@ -41,6 +43,7 @@ class LEDAnimator:
         self.chip = chip
         self.enabled = False
         self.active_high = True
+        self.reason = "Disabled in /etc/lloyd/led.conf; common-pin wiring has not been confirmed."
         cfg = read_config(LED_CONFIG)
         if cfg.get("enabled", "false").lower() != "true":
             print("[LloydButtons] RGB LED disabled in /etc/lloyd/led.conf", flush=True)
@@ -56,8 +59,10 @@ class LEDAnimator:
                 lgpio.gpio_claim_output(chip, pin, 0 if self.active_high else 1)
             self.pins = pins
             self.enabled = True
+            self.reason = "RGB LED controller active."
             print("[LloydButtons] Animated RGB LED enabled", flush=True)
         except Exception as exc:
+            self.reason = f"RGB LED unavailable: {exc}"
             print(f"[LloydButtons] RGB LED unavailable: {exc}", flush=True)
 
     def render(self, colour):
@@ -112,6 +117,23 @@ class LEDAnimator:
                     lgpio.gpio_write(self.chip, pin, 0 if self.active_high else 1)
                 except Exception:
                     pass
+
+def publish_gpio_status(pin_values, animator, error=None):
+    payload = {
+        "service": "error" if error else "ready",
+        "pins": {str(pin): int(value) for pin, value in pin_values.items()},
+        "led_enabled": bool(animator and animator.enabled),
+        "led_reason": animator.reason if animator else "LED controller unavailable.",
+        "error": str(error) if error else "",
+        "updated_at": time.time(),
+    }
+    try:
+        tmp = GPIO_STATUS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload))
+        tmp.replace(GPIO_STATUS)
+    except OSError as exc:
+        print(f"[LloydButtons] Could not publish GPIO status: {exc}", flush=True)
+
 
 def current_volume():
     try:
@@ -187,14 +209,19 @@ class Assistant:
 
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
-    chip = lgpio.gpiochip_open(0)
+    try:
+        chip = lgpio.gpiochip_open(0)
+    except Exception as exc:
+        publish_gpio_status({}, None, exc)
+        raise
     assistant = Assistant()
     animator = LEDAnimator(chip)
     stable, candidate, changed_at = {}, {}, {}
+    last_status = 0.0
     try:
         for pin in BUTTONS:
             lgpio.gpio_claim_input(chip, pin, lgpio.SET_PULL_UP)
-            stable[pin] = candidate[pin] = 1
+            stable[pin] = candidate[pin] = lgpio.gpio_read(chip, pin)
             changed_at[pin] = time.monotonic()
         print("[LloydButtons] Direct controls ready: GPIO5 Action, GPIO6 Mute, GPIO13 Volume-, GPIO19 Volume+", flush=True)
         while True:
@@ -206,8 +233,10 @@ def main():
                 print(f"[LloydButtons] Assistant finished (exit {code})", flush=True)
             state = LED_STATE.read_text().strip() if LED_STATE.exists() else "idle"
             animator.update(state, now, current_volume())
+            pin_values = {}
             for pin, name in BUTTONS.items():
                 value = lgpio.gpio_read(chip, pin)
+                pin_values[pin] = value
                 if value != candidate[pin]:
                     candidate[pin] = value
                     changed_at[pin] = now
@@ -230,6 +259,9 @@ def main():
                             set_volume("down")
                         elif name == "VOLUME_UP":
                             set_volume("up")
+            if now - last_status >= 0.5:
+                publish_gpio_status(pin_values, animator)
+                last_status = now
             time.sleep(POLL)
     finally:
         assistant.stop()
