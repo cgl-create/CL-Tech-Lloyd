@@ -17,7 +17,7 @@ tar -xzf "$TMP/lloyd.tar.gz" -C "$TMP/src" --strip-components=1
 
 echo "[2/4] Installing ALSA mixer support and updating Lloyd files..."
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends alsa-utils python3-lgpio
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends alsa-utils python3-lgpio ffmpeg
 install -m 0755 "$TMP/src/bin/lloyd" /usr/local/bin/lloyd
 install -d -o root -g root "$APP_DIR/web"
 cp -a "$TMP/src/web/." "$APP_DIR/web/"
@@ -27,6 +27,16 @@ if [[ -d "$TMP/src/voice" ]]; then
   install -d -o root -g root "$APP_DIR/voice"
   cp -a "$TMP/src/voice/." "$APP_DIR/voice/"
   chown -R root:root "$APP_DIR/voice"
+fi
+if [[ -d "$TMP/src/music" ]]; then
+  install -d -o root -g root "$APP_DIR/music"
+  cp -a "$TMP/src/music/." "$APP_DIR/music/"
+  chown -R root:root "$APP_DIR/music"
+fi
+install -d -o lloyd -g lloyd -m 0775 /var/lib/lloyd/music
+if [[ -d /home/nik/Music ]]; then
+  find /home/nik/Music -maxdepth 1 -type f \\( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' -o -iname '*.m4a' \\) -exec cp -n -t /var/lib/lloyd/music {} +
+  chown -R lloyd:lloyd /var/lib/lloyd/music
 fi
 if [[ -d "$TMP/src/hardware" ]]; then
   install -d -o root -g root "$APP_DIR/hardware"
