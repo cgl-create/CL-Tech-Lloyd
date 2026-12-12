@@ -38,6 +38,10 @@ if [[ -d /home/nik/Music ]]; then
   find /home/nik/Music -maxdepth 1 -type f \\( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' -o -iname '*.m4a' \\) -exec cp -n -t /var/lib/lloyd/music {} +
   chown -R lloyd:lloyd /var/lib/lloyd/music
 fi
+if [[ ! -f /var/lib/lloyd/speaker-volume ]]; then
+  echo 70 > /var/lib/lloyd/speaker-volume
+fi
+amixer -q -c 1 sset PCM "$(cat /var/lib/lloyd/speaker-volume)%" 2>/dev/null || true
 if [[ -d "$TMP/src/hardware" ]]; then
   install -d -o root -g root "$APP_DIR/hardware"
   cp -a "$TMP/src/hardware/." "$APP_DIR/hardware/"
