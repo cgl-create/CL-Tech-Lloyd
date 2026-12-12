@@ -410,12 +410,9 @@ class Handler(BaseHTTPRequestHandler):
                 if direction not in ("up", "down"):
                     return self.send_json({"error": "Volume direction must be up or down."}, 400)
                 try:
-                    controls = subprocess.run(["amixer", "scontrols"], capture_output=True, text=True, timeout=5).stdout
-                    control = next((name for name in ("Master", "PCM", "Speaker") if "'" + name + "'" in controls), None)
-                    if not control:
-                        return self.send_json({"error": "No Master, PCM or Speaker mixer control was found. Check amixer scontrols."}, 503)
                     volume = max(0, min(100, current_volume() + (5 if direction == "up" else -5)))
-                    result = subprocess.run(["amixer", "-q", "sset", control, str(volume) + "%"], capture_output=True, text=True, timeout=5)
+                    # Sennheiser SP 20 is ALSA card 1; change playback PCM, not capture.
+                    result = subprocess.run(["amixer", "-q", "-c", "1", "sset", "PCM", str(volume) + "%"], capture_output=True, text=True, timeout=5)
                     if result.returncode:
                         return self.send_json({"error": result.stderr.strip() or "Could not change speaker volume."}, 503)
                     VOLUME_FILE.write_text(str(volume))
