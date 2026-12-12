@@ -35,7 +35,7 @@ if [[ -d "$TMP/src/music" ]]; then
 fi
 install -d -o lloyd -g lloyd -m 0775 /var/lib/lloyd/music
 if [[ -d /home/nik/Music ]]; then
-  find /home/nik/Music -maxdepth 1 -type f \\( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' -o -iname '*.m4a' \\) -exec cp -n -t /var/lib/lloyd/music {} +
+  find /home/nik/Music -maxdepth 1 -type f \( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' -o -iname '*.m4a' \) -exec cp -n -t /var/lib/lloyd/music {} +
   chown -R lloyd:lloyd /var/lib/lloyd/music
 fi
 if [[ ! -f /var/lib/lloyd/speaker-volume ]]; then
