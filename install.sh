@@ -77,15 +77,17 @@ echo "[6/7] Configuring services and hostname-only dashboard URL..."
 install -m 0644 "$APP_DIR/systemd/lloyd.service" /etc/systemd/system/lloyd.service
 install -m 0644 "$APP_DIR/systemd/lloyd-web.service" /etc/systemd/system/lloyd-web.service
 install -m 0644 "$APP_DIR/systemd/lloyd-voice.service" /etc/systemd/system/lloyd-voice.service
+install -m 0644 "$APP_DIR/systemd/lloyd-buttons.service" /etc/systemd/system/lloyd-buttons.service
 install -m 0644 "$APP_DIR/config/lloyd-nginx.conf" /etc/nginx/sites-available/lloyd
 ln -sfn /etc/nginx/sites-available/lloyd /etc/nginx/sites-enabled/lloyd
 rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl daemon-reload
-systemctl enable avahi-daemon nginx lloyd lloyd-web.service lloyd-voice.service
+systemctl enable avahi-daemon nginx lloyd lloyd-web.service lloyd-voice.service lloyd-buttons.service
 systemctl restart avahi-daemon nginx
 systemctl restart lloyd-web.service
 systemctl restart lloyd-voice.service
+systemctl restart lloyd-buttons.service
 systemctl restart lloyd || true
 
 echo "[7/7] Preparing music library..."
