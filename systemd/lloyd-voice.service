@@ -1,6 +1,6 @@
 [Unit]
 Description=CGL+ Lloyd offline voice assistant
-After=sound.target
+After=network.target sound.target
 Wants=sound.target
 
 [Service]
@@ -9,7 +9,7 @@ User=lloyd
 Group=lloyd
 SupplementaryGroups=audio gpio
 WorkingDirectory=/var/lib/lloyd
-ExecStart=/opt/lloyd/piper-venv/bin/python /opt/lloyd/voice/voice.py --persistent
+ExecStart=/opt/lloyd/piper-venv/bin/python /opt/lloyd/voice/voice.py --wake-word
 Restart=on-failure
 RestartSec=3
 
