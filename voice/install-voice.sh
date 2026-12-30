@@ -21,6 +21,8 @@ apt-get install -y --no-install-recommends libportaudio2 portaudio19-dev alsa-ut
 echo "[2/5] Installing Vosk and Piper..."
 python3 -m venv --system-site-packages "$PIPER_VENV"
 "$PIPER_VENV/bin/pip" install --disable-pip-version-check piper-tts vosk sounddevice
+# Keep compatibility with the dashboard's existing voice worker path.
+ln -sfn "$PIPER_VENV" /opt/lloyd/voice-venv
 install -d -o root -g lloyd -m 0750 "$MODEL_DIR" "$TTS_DIR"
 
 echo "[3/5] Downloading offline speech models..."
