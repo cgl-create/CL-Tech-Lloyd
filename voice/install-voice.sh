@@ -7,57 +7,47 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 MODEL_DIR="/var/lib/lloyd/models"
-VENV="/opt/lloyd/voice-venv"
 VOSK_DIR="$MODEL_DIR/vosk-model-small-en-us-0.15"
-URL="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+TTS_DIR="/var/lib/lloyd/tts"
+PIPER_VENV="/opt/lloyd/piper-venv"
+VOICE_NAME="en_GB-northern_english_male-medium"
+VOICE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx"
+VOICE_JSON_URL="${VOICE_URL}.json"
+VOSK_URL="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 
-echo "[1/5] Installing audio, GPIO and Python dependencies..."
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  espeak-ng libportaudio2 portaudio19-dev alsa-utils unzip python3-venv \
-  python3-gpiozero python3-lgpio
+echo "[1/5] Installing lean audio dependencies..."
+apt-get install -y --no-install-recommends libportaudio2 portaudio19-dev alsa-utils ffmpeg unzip python3-venv python3-gpiozero python3-lgpio
 
-echo "[2/5] Creating isolated voice environment..."
-python3 -m venv --system-site-packages "$VENV"
-"$VENV/bin/pip" install --upgrade pip
-"$VENV/bin/pip" install vosk sounddevice
+echo "[2/5] Installing Vosk and Piper..."
+python3 -m venv --system-site-packages "$PIPER_VENV"
+"$PIPER_VENV/bin/pip" install --disable-pip-version-check piper-tts vosk sounddevice
+install -d -o root -g lloyd -m 0750 "$MODEL_DIR" "$TTS_DIR"
 
-echo "[3/5] Installing the offline English speech model..."
+echo "[3/5] Downloading offline speech models..."
 if [[ ! -d "$VOSK_DIR" ]]; then
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
-  curl -fL --retry 2 "$URL" -o "$TMP/vosk-model.zip"
-  unzip -q "$TMP/vosk-model.zip" -d "$TMP"
+  curl -fL --retry 2 "$VOSK_URL" -o "$TMP/vosk.zip"
+  unzip -q "$TMP/vosk.zip" -d "$TMP"
   test -d "$TMP/vosk-model-small-en-us-0.15"
-  install -d -o root -g lloyd -m 0750 "$MODEL_DIR"
   mv "$TMP/vosk-model-small-en-us-0.15" "$VOSK_DIR"
-  chown -R root:lloyd "$VOSK_DIR"
-  chmod -R g+rX "$VOSK_DIR"
 fi
-
-echo "[4/5] Configuring optional RGB LED (disabled until wiring is verified)..."
-install -d -m 0755 /etc/lloyd
-if [[ ! -f /etc/lloyd/led.conf ]]; then
-  cat > /etc/lloyd/led.conf <<'EOF'
-# Enable only after confirming a common-cathode RGB LED and wiring.
-enabled=false
-common=cathode
-red_gpio=17
-green_gpio=27
-blue_gpio=22
-EOF
-  chmod 0644 /etc/lloyd/led.conf
+if [[ ! -s "$TTS_DIR/$VOICE_NAME.onnx" ]]; then
+  curl -fL --retry 2 "$VOICE_URL" -o "$TTS_DIR/$VOICE_NAME.onnx"
 fi
-if getent group audio >/dev/null && id lloyd >/dev/null 2>&1; then
-  usermod -aG audio lloyd
+if [[ ! -s "$TTS_DIR/$VOICE_NAME.onnx.json" ]]; then
+  curl -fL --retry 2 "$VOICE_JSON_URL" -o "$TTS_DIR/$VOICE_NAME.onnx.json"
 fi
+chown -R root:lloyd "$VOSK_DIR" "$TTS_DIR"
+chmod -R g+rX "$VOSK_DIR" "$TTS_DIR"
 
-echo "[5/5] Checking voice components..."
-"$VENV/bin/python" -c "import vosk, sounddevice, gpiozero; print('Vosk, sounddevice and gpiozero: ready')"
-command -v espeak-ng
+echo "[4/5] Applying Piper-only speech patch..."
+python3 /opt/lloyd/patches/enable-piper.py
+usermod -aG audio lloyd
 
-echo
-echo "Voice support installed."
-echo "Push-to-talk: lloyd voice"
-echo "Wake word:     sudo systemctl enable --now lloyd-wakeword.service"
-echo "Stop wakeword: sudo systemctl disable --now lloyd-wakeword.service"
+echo "[5/5] Verifying voice components..."
+"$PIPER_VENV/bin/python" -c "import piper, vosk, sounddevice; print('Piper, Vosk and sounddevice: ready')"
+test -s "$TTS_DIR/$VOICE_NAME.onnx"
+test -s "$TTS_DIR/$VOICE_NAME.onnx.json"
+
+echo "Voice support installed. Piper is the only TTS engine; no eSpeak fallback."
