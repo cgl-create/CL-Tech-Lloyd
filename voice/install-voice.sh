@@ -44,6 +44,7 @@ chmod -R g+rX "$VOSK_DIR" "$TTS_DIR"
 echo "[4/5] Applying Piper-only speech patch..."
 python3 /opt/lloyd/patches/enable-piper.py
 usermod -aG audio lloyd
+if getent group gpio >/dev/null 2>&1; then usermod -aG gpio lloyd; fi
 
 echo "[5/5] Verifying voice components..."
 "$PIPER_VENV/bin/python" -c "import piper, vosk, sounddevice; print('Piper, Vosk and sounddevice: ready')"
