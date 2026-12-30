@@ -125,7 +125,7 @@ def status():
         mem = next(x.split(":", 1)[1].strip() for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
     except Exception:
         mem = "Unknown"
-    wake_word = subprocess.run(["systemctl", "is-active", "--quiet", "lloyd-wakeword.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    wake_word = subprocess.run(["systemctl", "is-active", "--quiet", "lloyd-voice.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     try:
         assistant_state = LED_STATE.read_text().strip()
     except OSError:
