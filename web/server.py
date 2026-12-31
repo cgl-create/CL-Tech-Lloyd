@@ -204,9 +204,61 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Audio payload must be between 1 byte and the configured limit.")
         return self.rfile.read(length)
 
+    def portal_authenticated(self):
+        try:
+            from http.cookies import SimpleCookie
+            cookie = SimpleCookie()
+            cookie.load(self.headers.get("Cookie", ""))
+            token = cookie.get("lloyd_session")
+            if not token:
+                return False
+            value = token.value
+            payload, signature = value.rsplit(".", 1)
+            secret = Path("/etc/lloyd/portal.secret").read_bytes()
+            expected = __import__("hmac").new(secret, payload.encode(), __import__("hashlib").sha256).hexdigest()
+            if not __import__("hmac").compare_digest(signature, expected):
+                return False
+            expiry_text, nonce = payload.split(".", 1)
+            return int(expiry_text) > int(time.time()) and len(nonce) >= 16
+        except Exception:
+            return False
+
+    def portal_login(self, data):
+        import hashlib, hmac, secrets
+        username = str(data.get("username", ""))
+        password = str(data.get("password", ""))
+        if username != "LloyD" or len(password) > 256:
+            return False
+        try:
+            stored = Path("/etc/lloyd/portal-password.hash").read_text().strip().split("$")
+            algorithm, rounds, salt, expected = stored
+            if algorithm != "pbkdf2_sha256":
+                return False
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds)).hex()
+            return hmac.compare_digest(actual, expected)
+        except Exception:
+            return False
+
     def do_GET(self):
         global MUSIC_PROCESS
         path = urlparse(self.path).path
+        if path == "/portal":
+            return self.send_file("portal.html", "text/html; charset=utf-8")
+        if path in ("/generate_204", "/gen_204", "/hotspot-detect.html",
+                    "/library/test/success.html", "/connecttest.txt", "/ncsi.txt", "/success.txt"):
+            self.send_response(302)
+            self.send_header("Location", "/portal")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if not self.portal_authenticated():
+            if path.startswith("/api/"):
+                return self.send_json({"error": "Login required.", "login": "/portal"}, 401)
+            self.send_response(302)
+            self.send_header("Location", "/portal?next=" + urllib.parse.quote(self.path, safe=""))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         if path in ("/", "/index.html"):
             return self.send_file("dashboard.html", "text/html; charset=utf-8")
         if path in ("/finder", "/my-device.html"):
@@ -287,6 +339,39 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         data = {}
+        if path == "/api/portal/login":
+            try:
+                data = self.read_body()
+            except Exception:
+                return self.send_json({"error": "Invalid login request."}, 400)
+            if not self.portal_login(data):
+                return self.send_json({"error": "Incorrect username or password."}, 401)
+            import secrets, hmac, hashlib
+            expiry = int(time.time()) + 43200
+            payload = str(expiry) + "." + secrets.token_urlsafe(18)
+            secret = Path("/etc/lloyd/portal.secret").read_bytes()
+            signature = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
+            token = payload + "." + signature
+            body = json.dumps({"authenticated": True, "expires_in": 43200}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Set-Cookie", "lloyd_session=" + token + "; Max-Age=43200; Path=/; HttpOnly; SameSite=Lax")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/portal/logout":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            body = b'{"logged_out":true}'
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Set-Cookie", "lloyd_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if not self.portal_authenticated():
+            return self.send_json({"error": "Login required.", "login": "/portal"}, 401)
         if path in ("/api/voice/repeat", "/api/voice/action", "/api/voice/audio"):
             try:
                 data = self.read_body()
