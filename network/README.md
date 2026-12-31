@@ -1,24 +1,17 @@
-# Lloyd standalone AP and captive portal
+# Lloyd standalone AP
 
-## Standalone Wi-Fi
-Run `sudo bash /opt/lloyd/network/setup-ap.sh` after installing Lloyd. This configures wlan0 as WPA2 AP, DHCP/DNS on 192.168.50.0/24, gateway 192.168.50.1. It deliberately does not enable IP forwarding, NAT, or internet sharing.
+Run `sudo bash /opt/lloyd/network/setup-ap.sh` after installing Lloyd. This configures wlan0 as a WPA2 access point, DHCP/DNS on 192.168.50.0/24, and gateway 192.168.50.1. It deliberately does not enable IP forwarding, NAT, internet sharing, or a captive portal.
 
-Before starting hostapd, ensure NetworkManager/systemd-networkd is not managing wlan0. Keep an Ethernet or local-console administration path available.
-
-## Captive portal
-After updating the Lloyd source and restarting `lloyd-web.service`, configure the portal password locally:
+Keep Ethernet or local-console administration available while changing Wi-Fi management. If NetworkManager manages wlan0, release it before starting hostapd:
 
 ```bash
-sudo bash /opt/lloyd/network/setup-portal.sh
+sudo nmcli device set wlan0 managed no
+sudo systemctl restart hostapd dnsmasq
+iw dev wlan0 info
 ```
 
-The script prompts twice without echoing the password, stores only a PBKDF2-HMAC-SHA256 password hash and a random signing key in root-owned `/etc/lloyd`, and restarts the web service.
+The Lloyd dashboard is open without a portal login:
+- Home LAN: `http://cgl-labz.local`
+- Lloyd AP: `http://192.168.50.1`
 
-- Portal URL: `http://192.168.50.1/portal`
-- Username: `LloyD`
-- Session: signed, HttpOnly, SameSite=Lax cookie with a 12-hour expiry.
-- Dashboard pages and API endpoints require a valid session. Unauthenticated API calls receive HTTP 401; browser requests redirect to the portal.
-- Login is served locally; no external scripts or services are used.
-- No internet routing, forwarding, or NAT is enabled.
-
-Some phones do not automatically display a captive-network popup. If it does not appear, open `http://192.168.50.1/portal` manually. HTTPS interception is not performed.
+The hostname is advertised by Avahi/mDNS on networks that support it. On the standalone AP, dnsmasq's local wildcard DNS resolves hostnames to the Pi gateway.
