@@ -42,6 +42,7 @@ MUSIC_PYTHON = Path("/usr/bin/python3")
 MUSIC_PROCESS = None
 MUSIC_LOCK = threading.Lock()
 MAX_MUSIC_UPLOAD = 100 * 1024 * 1024
+PORTAL_FAILURES = {}
 
 def current_volume():
     try:
@@ -224,20 +225,31 @@ class Handler(BaseHTTPRequestHandler):
             return False
 
     def portal_login(self, data):
-        import hashlib, hmac, secrets
+        import hashlib, hmac
+        ip = self.client_address[0]
+        now = time.time()
+        recent = [stamp for stamp in PORTAL_FAILURES.get(ip, []) if now - stamp < 900]
+        if len(recent) >= 5:
+            PORTAL_FAILURES[ip] = recent
+            return False
         username = str(data.get("username", ""))
         password = str(data.get("password", ""))
-        if username != "LloyD" or len(password) > 256:
-            return False
-        try:
-            stored = Path("/etc/lloyd/portal-password.hash").read_text().strip().split("$")
-            algorithm, rounds, salt, expected = stored
-            if algorithm != "pbkdf2_sha256":
-                return False
-            actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds)).hex()
-            return hmac.compare_digest(actual, expected)
-        except Exception:
-            return False
+        valid = False
+        if username == "LloyD" and len(password) <= 256:
+            try:
+                stored = Path("/etc/lloyd/portal-password.hash").read_text().strip().split("$")
+                algorithm, rounds, salt, expected = stored
+                if algorithm == "pbkdf2_sha256":
+                    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds)).hex()
+                    valid = hmac.compare_digest(actual, expected)
+            except Exception:
+                valid = False
+        if valid:
+            PORTAL_FAILURES.pop(ip, None)
+            return True
+        recent.append(now)
+        PORTAL_FAILURES[ip] = recent
+        return False
 
     def do_GET(self):
         global MUSIC_PROCESS
