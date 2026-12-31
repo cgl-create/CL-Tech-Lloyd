@@ -4,9 +4,7 @@ set -Eeuo pipefail
 if [[ $EUID -ne 0 ]]; then echo "Run as root"; exit 1; fi
 read -rp "Wi-Fi SSID [LloyD]: " AP_SSID; AP_SSID=${AP_SSID:-LloyD}
 read -rsp "Wi-Fi WPA2 password: " AP_PASS; echo
-read -rsp "Captive portal password: " PORTAL_PASS; echo
 [[ ${#AP_PASS} -ge 8 && ${#AP_PASS} -le 63 ]] || { echo "Wi-Fi password must be 8-63 characters"; exit 1; }
-[[ -n "$PORTAL_PASS" ]] || { echo "Portal password cannot be empty"; exit 1; }
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y hostapd dnsmasq iproute2
 install -d -m 0700 /etc/lloyd
@@ -57,4 +55,4 @@ systemctl restart lloyd-ap-network.service
 systemctl restart hostapd
 systemctl restart dnsmasq
 echo "Lloyd AP configured. Dashboard: http://192.168.50.1"
-echo "Portal password is saved only in this local setup file? No: portal auth must be configured separately."
+echo "Configure the captive portal password separately: sudo bash /opt/lloyd/network/setup-portal.sh"
